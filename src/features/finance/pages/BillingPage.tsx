@@ -8,7 +8,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { useAuth } from "@/app/providers/AuthProvider";
 import SearchableSelect from "@/components/forms/SearchableSelect";
 import BillingChargeEditor from "../components/BillingChargeEditor";
-import { applyBillingSelection, defaultBillingSelection, type BillingSelection } from "../services/billing-selection.service";
+import { applyBillingSelection, automaticBillingAmount, defaultBillingSelection, manualBillingError, type BillingSelection } from "../services/billing-selection.service";
 import { billingLineQuantity, billingLineDetail, billingLineRate } from "../components/invoice-document";
 import {
   useEffect,
@@ -136,6 +136,9 @@ function BillingWorkspace() {
     );
 
   const summary = useMemo(() => calculatedSummary ? applyBillingSelection(calculatedSummary, selection) : null, [calculatedSummary, selection]);
+  const manualAmountError = calculatedSummary ? manualBillingError(calculatedSummary, selection) : "";
+  const automaticSelectedTotal = Math.round((calculatedSummary?.lines.reduce((sum, line) => sum + automaticBillingAmount(line, selection[line.enrollmentId]), 0) ?? 0) * 100) / 100;
+  const manualAdjustment = Math.round(((summary?.totalAmount ?? 0) - automaticSelectedTotal) * 100) / 100;
 
   const [discount, setDiscount] =
     useState(0);
@@ -447,6 +450,11 @@ async function handleSendInvoiceSelection(method: "mail" | "whatsapp") {
     if (invoiceCreationInProgress.current) return;
     if (!selectedStudentId) {
       setError("Please select a student first.");
+      return;
+    }
+
+    if (manualAmountError) {
+      setError(manualAmountError);
       return;
     }
 
@@ -903,7 +911,7 @@ async function handleSendInvoiceSelection(method: "mail" | "whatsapp") {
                   <button
                     type="button"
                     onClick={() => setInvoiceReviewOpen(true)}
-                    disabled={creatingInvoice}
+                    disabled={creatingInvoice || Boolean(manualAmountError)}
                     className="ui-button flex w-full items-center justify-center gap-2 bg-emerald-600 py-3 text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     {creatingInvoice ? (
@@ -1007,6 +1015,7 @@ async function handleSendInvoiceSelection(method: "mail" | "whatsapp") {
             </div>
 
             {calculatedSummary && <BillingChargeEditor summary={calculatedSummary} selection={selection} onChange={setSelection} disabled={creatingInvoice || loadingFee} />}
+            {manualAmountError && <p role="status" className="px-5 py-3 text-sm text-amber-700 sm:px-6">{manualAmountError}</p>}
 
             {/* Desktop table */}
             <div className="hidden overflow-x-auto md:block">
@@ -1205,9 +1214,10 @@ async function handleSendInvoiceSelection(method: "mail" | "whatsapp") {
                 <p className="mt-3 text-xs text-slate-500">Earlier balances stay on their original invoices. The new invoice contains only fees not already billed.</p>
               </div>
               <div className="ml-auto w-full max-w-md space-y-3">
-                <div className="flex justify-between text-sm text-slate-600"><span>Fees for selected period</span><span>Rs. {formatCurrency(summary.grossAmount)}</span></div>
+                <div className="flex justify-between text-sm text-slate-600"><span>Calculated fees for selected period</span><span>Rs. {formatCurrency(summary.grossAmount)}</span></div>
                 <div className="flex justify-between text-sm text-slate-600"><span>Already invoiced in this period</span><span>− Rs. {formatCurrency(summary.previouslyBilledAmount)}</span></div>
-                {calculatedSummary && calculatedSummary.totalAmount > summary.totalAmount && <div className="flex justify-between text-sm text-slate-600"><span>Left for a later invoice</span><span>− Rs. {formatCurrency(calculatedSummary.totalAmount - summary.totalAmount)}</span></div>}
+                {calculatedSummary && calculatedSummary.totalAmount > automaticSelectedTotal && <div className="flex justify-between text-sm text-slate-600"><span>Left for a later invoice</span><span>− Rs. {formatCurrency(calculatedSummary.totalAmount - automaticSelectedTotal)}</span></div>}
+                {manualAdjustment !== 0 && <div className="flex justify-between text-sm text-slate-600"><span>Manual adjustments</span><span>{manualAdjustment > 0 ? "+" : "−"} Rs. {formatCurrency(Math.abs(manualAdjustment))}</span></div>}
                 <div className="flex justify-between text-sm font-semibold"><span>Selected new fees</span><span>Rs. {formatCurrency(summary.totalAmount)}</span></div>
                 {appliedDiscount > 0 && <div className="flex justify-between text-sm text-slate-600"><span>Discount</span><span>− Rs. {formatCurrency(appliedDiscount)}</span></div>}
                 <div className="flex justify-between text-sm text-emerald-700"><span>Advance payment applied</span><span>− Rs. {formatCurrency(advanceToApply)}</span></div>
@@ -1236,7 +1246,7 @@ async function handleSendInvoiceSelection(method: "mail" | "whatsapp") {
                 </div>
 
               </div>
-              {summary.totalAmount <= 0 && <p className="mt-4 text-sm text-brand-700">No charges selected for this invoice.{summary.previouslyBilledAmount > 0 ? " Existing charges have already been billed." : ""}</p>}
+              {summary.totalAmount <= 0 && !manualAmountError && <p className="mt-4 text-sm text-brand-700">No charges selected for this invoice.{summary.previouslyBilledAmount > 0 ? " Existing charges have already been billed." : ""}</p>}
             </div>
           </section>
         )}

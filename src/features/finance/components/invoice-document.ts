@@ -37,6 +37,7 @@ export function invoiceMoney(amount: number): string {
 }
 
 interface BillingLineDisplay {
+  manualAmount?: number;
   countedMonthly?: boolean;
   billedMonths?: string[];
   monthlyFee: number;
@@ -53,6 +54,7 @@ interface BillingLineDisplay {
 }
 
 export function billingLineQuantity(line: BillingLineDisplay): string {
+  if (line.manualAmount !== undefined) return "1 charge";
   if (line.countedMonthly) {
     const months = line.billedMonths?.length ?? (line.monthlyFee > 0
       ? Math.round((line.monthlyFeeAmount ?? line.amount ?? line.monthlyFee) / line.monthlyFee) : 1);
@@ -63,6 +65,9 @@ export function billingLineQuantity(line: BillingLineDisplay): string {
 }
 
 export function billingLineDetail(line: BillingLineDisplay): string {
+  if (line.manualAmount !== undefined) {
+    return `Manual total · ${billingLineDetail({ ...line, manualAmount: undefined })}`;
+  }
   if (line.countedMonthly) return line.billedMonths?.length ? `Monthly: ${line.billedMonths.join(", ")} BS` : "Monthly fee";
   const dates = [...new Set(line.attendanceDates ?? [])].sort();
   if (!dates.length) {
@@ -77,6 +82,7 @@ export function billingLineDetail(line: BillingLineDisplay): string {
 }
 
 export function billingLineRate(line: BillingLineDisplay): number {
+  if (line.manualAmount !== undefined) return line.manualAmount;
   return line.countedMonthly ? line.monthlyFee : line.sessionFee;
 }
 

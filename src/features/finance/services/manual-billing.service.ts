@@ -66,7 +66,7 @@ export async function saveManualBillingSessions(studentId: string, input: Manual
     const fee = Number(monthly
       ? enrollment?.monthlyFee ?? activity.feePerMonth ?? 0
       : enrollment?.sessionFee ?? activity.feePerSession ?? activity.sessionFee ?? activity.fee ?? 0);
-    if (!Number.isFinite(fee) || fee < 0 || (monthly && fee === 0)) throw new Error(`Configure a valid fee for ${activity.activityName} first.`);
+    if (!Number.isFinite(fee) || fee < 0) throw new Error(`Configure a valid fee for ${activity.activityName} first.`);
     if (enrollment) selectedEnrollments.set(activityId, enrollment);
   }
   const dates = [...new Set(sessions.map((session) => session.dateBS))];

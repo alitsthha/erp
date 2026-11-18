@@ -105,6 +105,166 @@ const options = (day = '12', extra = {}) => ({ invoiceDate: `2083-06-${day}`, bi
 const calculate = (db, day = '12', extra = {}) => db.fees.calculateStudentMonthlyFee('s1', '2083-06', options(day, extra));
 const generate = (db, day = '12', extra = {}) => db.invoices.createInvoiceFromStudentFee('s1', '2083-06', options(day, extra));
 
+test('an optional After School total overrides the automatic amount and stays fixed through discounts, advances and rate changes', async () => {
+  const { defaultBillingSelection, applyBillingSelection } = load('src/features/finance/services/billing-selection.service.ts', {});
+  const db = database({
+    'activities/after': { activityName: 'After School', activityCode: 'AS' },
+    'enrollments/e1': { ...enrollment, activityId: 'after', activityName: 'Old name', countedMonthly: true, monthlyFee: 5000 },
+    'enrollments/e2': { ...enrollment, activityId: 'music' },
+    'attendances/music': attendance('2083-06-02', { enrollmentId: 'e2', activityId: 'music' }),
+    'financeIncome/advance': { studentId: 's1', category: 'Student Fee (Advance)', incomeDate: '2083-06-01', amount: 200 },
+  });
+  const period = { startMonth: '2083-05', months: 2 };
+  const summary = await calculate(db, '12', period);
+  assert.equal(summary.totalAmount, 10100, 'After School is calculated automatically by default');
+  const selection = defaultBillingSelection(summary);
+  assert.equal(selection.e1.included, true);
+  assert.equal(selection.e1.manualAmount, undefined);
+  assert.equal(applyBillingSelection(summary, selection).totalAmount, 10100);
+  selection.e1.manualAmount = 1750.25;
+  const preview = applyBillingSelection(summary, selection);
+  assert.equal(preview.totalAmount, 1850.25);
+  assert.equal(preview.lines[0].monthlyFeeAmount, 1750.25);
+  db.records.set('enrollments/e1', { ...db.records.get('enrollments/e1'), monthlyFee: 9999 });
+  const id = await generate(db, '12', { ...period, selection, discount: 50 });
+  const invoice = db.records.get(`invoices/${id}`);
+  assert.equal(invoice.subtotal, preview.totalAmount);
+  assert.equal(invoice.totalAmount, 1800.25);
+  assert.equal(invoice.paidAmount, 200);
+  assert.equal(invoice.dueAmount, 1600.25);
+  assert.equal(invoice.lines[0].manualAmount, 1750.25);
+  assert.equal(invoice.lines[0].amount, 1750.25);
+  assert.deepEqual([...invoice.lines[0].billedMonths], ['2083-05', '2083-06']);
+  assert.equal((await calculate(db, '12', period)).totalAmount, 0);
+  await assert.rejects(generate(db, '12', { ...period, selection }), /Selected charges have changed/);
+  db.records.set('activities/after', { activityName: 'Renamed Program', activityCode: 'AS' });
+  const saved = await db.invoices.getInvoiceById(id);
+  const display = load('src/features/finance/components/invoice-document.ts', {});
+  assert.equal(display.billingLineQuantity(saved.lines[0]), '1 charge');
+  assert.equal(display.billingLineRate(saved.lines[0]), 1750.25);
+  assert.match(display.billingLineDetail(saved.lines[0]), /Manual total.*2083-05, 2083-06/);
+});
+
+test('any activity can use a manual total without a configured fee and reserve only selected dates', async () => {
+  const { defaultBillingSelection, hasUnbilledCharges } = load('src/features/finance/services/billing-selection.service.ts', {});
+  const db = database({
+    'enrollments/e1': { ...enrollment, activityName: 'Music', sessionFee: 0, monthlyFee: 0 },
+    'attendances/first': attendance('2083-06-02'),
+    'attendances/second': attendance('2083-06-03'),
+  });
+  const summary = await calculate(db);
+  const selection = defaultBillingSelection(summary);
+  assert.equal(summary.totalAmount, 0);
+  assert.equal(selection.e1.included, true);
+  selection.e1.attendanceDates = ['2083-06-02'];
+  selection.e1.manualAmount = 425;
+  const id = await generate(db, '12', { selection });
+  const line = db.records.get(`invoices/${id}`).lines[0];
+  assert.equal(line.amount, 425);
+  assert.equal(line.sessionAmount, 425);
+  assert.equal(line.monthlyFeeAmount, 0);
+  assert.deepEqual([...line.attendanceDates], ['2083-06-02']);
+  assert.deepEqual([...line.attendanceIds], ['first']);
+  const remaining = await calculate(db);
+  assert.equal(hasUnbilledCharges(remaining.lines[0]), true);
+  assert.deepEqual([...remaining.lines[0].attendanceDates], ['2083-06-03']);
+  await assert.rejects(generate(db), /no new monthly fees/i);
+});
+
+test('cleared and invalid overrides block saving while unedited and excluded activities remain automatic', async () => {
+  const { defaultBillingSelection, applyBillingSelection, manualBillingError } = load('src/features/finance/services/billing-selection.service.ts', {});
+  const db = database({
+    'enrollments/e1': { ...enrollment, activityName: 'Music', countedMonthly: true },
+    'enrollments/e2': { ...enrollment, activityId: 'a2', activityName: 'Art', countedMonthly: true },
+  });
+  const summary = await calculate(db);
+  const selection = defaultBillingSelection(summary);
+  assert.equal(manualBillingError(summary, selection), '');
+  assert.equal(applyBillingSelection(summary, selection).totalAmount, 2000);
+  for (const manualAmount of ['', 0, -5, NaN, Infinity, 0.001, Number.MAX_VALUE]) {
+    selection.e1.manualAmount = manualAmount;
+    assert.match(manualBillingError(summary, selection), /Enter a total greater than zero/);
+    assert.equal(applyBillingSelection(summary, selection).totalAmount, 1000);
+    await assert.rejects(generate(db, '12', { selection }), /Enter a total greater than zero/);
+  }
+  assert.equal([...db.records.keys()].some((key) => key.startsWith('invoices/')), false);
+  selection.e1.manualAmount = 500;
+  selection.e1.months = [];
+  assert.equal(manualBillingError(summary, selection), '');
+  assert.equal(applyBillingSelection(summary, selection).totalAmount, 1000, 'an amount without selected periods creates no charge');
+  selection.e1.months = ['2083-06'];
+  selection.e1.included = false;
+  selection.e2.manualAmount = 20;
+  const id = await generate(db, '12', { selection });
+  assert.equal(db.records.get(`invoices/${id}`).totalAmount, 20, 'Art also supports an entered total');
+  assert.equal(db.records.get(`invoices/${id}`).lines.length, 1);
+  assert.equal(db.records.get(`invoices/${id}`).lines[0].manualAmount, 20);
+});
+
+for (const activityName of ['After School', 'Art']) test(`${activityName} starts automatic, supports editing, and can restore the calculated total`, async () => {
+  const Editor = load('src/features/finance/components/BillingChargeEditor.tsx', {}).default;
+  const { defaultBillingSelection, applyBillingSelection, manualBillingError } = load('src/features/finance/services/billing-selection.service.ts', {});
+  const db = database({ 'enrollments/e1': { ...enrollment, activityName, countedMonthly: true, monthlyFee: 5000 } });
+  const summary = await calculate(db, '12', { startMonth: '2083-05', months: 2 });
+  let selection = defaultBillingSelection(summary);
+  const controls = () => {
+    const found = [];
+    const visit = (node) => {
+      if (Array.isArray(node)) return node.forEach(visit);
+      if (!node || typeof node !== 'object') return;
+      if (node.type === 'input' || node.type === 'button') found.push(node);
+      visit(node.props?.children);
+    };
+    visit(Editor({ summary, selection, onChange: (value) => { selection = value; }, disabled: false }));
+    return found;
+  };
+  const amountInput = () => controls().find((node) => node.props['aria-label'] === `${activityName} total for this invoice`);
+  const reset = () => controls().find((node) => node.props['aria-label'] === `Use calculated amount for ${activityName}`).props.onClick();
+  const lastMonth = () => controls().filter((node) => node.props.type === 'checkbox').at(-1);
+  assert.equal(amountInput().props.value, 10000);
+  assert.equal(amountInput().props.disabled, false);
+  lastMonth().props.onChange({ target: { checked: false } });
+  assert.equal(amountInput().props.value, 5000);
+  assert.equal(applyBillingSelection(summary, selection).totalAmount, 5000);
+  amountInput().props.onChange({ target: { value: '3500.75' } });
+  assert.equal(applyBillingSelection(summary, selection).totalAmount, 3500.75);
+  lastMonth().props.onChange({ target: { checked: true } });
+  assert.equal(amountInput().props.value, 3500.75);
+  assert.equal(applyBillingSelection(summary, selection).totalAmount, 3500.75);
+  amountInput().props.onChange({ target: { value: '2000' } });
+  assert.equal(applyBillingSelection(summary, selection).totalAmount, 2000);
+  amountInput().props.onChange({ target: { value: '' } });
+  assert.match(manualBillingError(summary, selection), /Enter a total greater than zero/);
+  assert.equal(applyBillingSelection(summary, selection).totalAmount, 0);
+  reset();
+  assert.equal(manualBillingError(summary, selection), '');
+  assert.equal(amountInput().props.value, 10000);
+  const automatic = applyBillingSelection(summary, selection);
+  assert.equal(automatic.totalAmount, 10000);
+  assert.equal(automatic.lines[0].manualAmount, undefined);
+  const id = await generate(db, '12', { startMonth: '2083-05', months: 2, selection });
+  assert.equal(db.records.get(`invoices/${id}`).totalAmount, 10000);
+  assert.equal(db.records.get(`invoices/${id}`).lines[0].manualAmount, undefined);
+});
+
+test('unbilled roster includes automatically calculated After School fees without requiring an override', async () => {
+  const db = database({
+    'students/s1': { fullName: 'Test Student', studentCode: 'ST1', status: 'Active' },
+    'enrollments/e1': { ...enrollment, activityName: 'After School', countedMonthly: true },
+  });
+  const data = await db.fees.loadBillingPreviewData();
+  const report = await db.unbilled.calculateBillingRoster(data, '2083-06-05', '2083-06-12');
+  assert.equal(report.pending.length, 1);
+  assert.equal(report.readyCount, 1);
+  assert.equal(report.reviewCount, 0);
+  assert.equal(report.totalAmount, 1000);
+  assert.ok(report.pending[0].summary);
+  assert.equal(report.pending[0].reason, '');
+  const id = await generate(db);
+  assert.equal(db.records.get(`invoices/${id}`).totalAmount, 1000);
+  assert.equal(db.records.get(`invoices/${id}`).lines[0].manualAmount, undefined);
+});
+
 // Actual service calls run against an isolated transaction-aware Firestore double.
 test('repeat generation bills only new attendance and accounts for payments through the inclusive cutoff', async () => {
   const db = database({ 'enrollments/e1': enrollment, 'attendances/a1': attendance('2083-06-02'), 'attendances/a2': attendance('2083-06-08'), 'attendances/future': attendance('2083-06-20') });
@@ -490,7 +650,9 @@ test('charge editor controls change the chosen months, session quantity and incl
     visit(tree);
     return found;
   }
-  inputs().find((node) => node.props.type === 'number').props.onChange({ target: { value: '1' } });
+  assert.equal(inputs().find((node) => node.props['aria-label'] === 'Music total for this invoice').props.value, 200);
+  inputs().find((node) => node.props['aria-label'] === 'Music sessions to bill').props.onChange({ target: { value: '1' } });
+  assert.equal(inputs().find((node) => node.props['aria-label'] === 'Music total for this invoice').props.value, 100);
   assert.equal(applyBillingSelection(summary, selection).totalAmount, 2100);
   // The final checkbox is the last monthly charge (2083-07).
   inputs().at(-1).props.onChange({ target: { checked: false } });

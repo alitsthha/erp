@@ -8,6 +8,8 @@ export type InvoiceStatus =
   | "Sent (WhatsApp)";
 
 export interface InvoiceLine {
+  /** Frozen manual total; the enrollment's configured rate does not determine this charge. */
+  manualAmount?: number;
   /** Fee events reserved by this invoice, so later bills cannot charge them again. */
   billedMonths?: string[];
   attendanceIds?: string[];

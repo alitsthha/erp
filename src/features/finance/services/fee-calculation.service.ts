@@ -35,6 +35,8 @@ import {
 ========================================================= */
 
 export interface StudentFeeLine {
+  /** Total entered for this invoice instead of a calculated rate-based amount. */
+  manualAmount?: number;
   /** Newly billable future dates; used to keep advance quantities aligned with selections. */
   advanceAttendanceDates?: string[];
   advanceSessions?: number;

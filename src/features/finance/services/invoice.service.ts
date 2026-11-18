@@ -28,7 +28,7 @@ import {
 import type {
   StudentFeeSummary,
 } from "./fee-calculation.service";
-import type { BillingSelection } from "./billing-selection.service";
+import { manualBillingError, type BillingSelection } from "./billing-selection.service";
 import { availableAdvance, billingDateKey } from "./billing-history.service";
 import { updateFinancialRecord } from "./financial-concurrency.service";
 
@@ -360,6 +360,9 @@ export async function createInvoiceFromStudentFee(
     );
   }
 
+  const manualError = manualBillingError(feeSummary, options?.selection);
+  if (manualError) throw new Error(manualError);
+
   if (
     feeSummary.lines.length === 0
   ) {
@@ -390,6 +393,7 @@ export async function createInvoiceFromStudentFee(
     InvoiceLine[] =
       feeSummary.lines.filter((line) => line.calculatedAmount > 0).map(
         (line) => ({
+          ...(line.manualAmount !== undefined ? { manualAmount: line.manualAmount } : {}),
           enrollmentId:
             line.enrollmentId,
 

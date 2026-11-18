@@ -1,15 +1,44 @@
-import type { StudentFeeSummary } from "./fee-calculation.service";
+import type { StudentFeeLine, StudentFeeSummary } from "./fee-calculation.service";
 
 export interface ActivityBillingSelection {
   included: boolean;
   months: string[];
   attendanceDates: string[];
+  /** Optional total override. Undefined keeps automatic calculation enabled. */
+  manualAmount?: number | "";
 }
 export type BillingSelection = Record<string, ActivityBillingSelection>;
 
+export function hasUnbilledCharges(line: StudentFeeLine): boolean {
+  return Boolean((line.countedMonthly ? line.billedMonths : line.attendanceDates)?.length);
+}
+
+export function automaticBillingAmount(line: StudentFeeLine, chosen?: ActivityBillingSelection): number {
+  if (!chosen?.included) return 0;
+  const count = new Set(line.countedMonthly ? chosen.months : chosen.attendanceDates).size;
+  return Math.round(count * (line.countedMonthly ? line.monthlyFee : line.sessionFee) * 100) / 100;
+}
+
+function validManualAmount(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value)
+    && Math.round(value * 100) > 0 && Number.isSafeInteger(Math.round(value * 100));
+}
+
+export function manualBillingError(summary: StudentFeeSummary, selection?: BillingSelection): string {
+  for (const line of summary.lines) {
+    const chosen = selection?.[line.enrollmentId];
+    if (!chosen?.included || chosen.manualAmount === undefined) continue;
+    const events = line.countedMonthly ? chosen.months : chosen.attendanceDates;
+    if (events.length && !validManualAmount(chosen.manualAmount)) {
+      return `Enter a total greater than zero for ${line.activityName}, or use its calculated amount.`;
+    }
+  }
+  return "";
+}
+
 export function defaultBillingSelection(summary: StudentFeeSummary): BillingSelection {
   return Object.fromEntries(summary.lines.map((line) => [line.enrollmentId, {
-    included: line.calculatedAmount > 0,
+    included: hasUnbilledCharges(line),
     months: [...(line.billedMonths ?? [])],
     attendanceDates: [...(line.attendanceDates ?? [])],
   }]));
@@ -29,10 +58,15 @@ export function applyBillingSelection(summary: StudentFeeSummary, selection?: Bi
     const months = chosen?.included && line.countedMonthly ? [...new Set(chosen.months)].sort() : [];
     const dates = chosen?.included && !line.countedMonthly ? [...new Set(chosen.attendanceDates)].sort() : [];
     if (months.some((month) => !line.billedMonths?.includes(month)) || dates.some((date) => !line.attendanceDates?.includes(date))) stale();
-    const monthlyFeeAmount = Math.round(months.length * line.monthlyFee * 100) / 100;
-    const sessionAmount = Math.round(dates.length * line.sessionFee * 100) / 100;
+    const manual = chosen?.included && chosen.manualAmount !== undefined && Boolean(months.length || dates.length);
+    const manualAmount = manual && validManualAmount(chosen.manualAmount)
+      ? Math.round(chosen.manualAmount * 100) / 100 : 0;
+    const amount = manual ? manualAmount : automaticBillingAmount(line, chosen);
+    const monthlyFeeAmount = line.countedMonthly ? amount : 0;
+    const sessionAmount = line.countedMonthly ? 0 : amount;
     return {
       ...line,
+      manualAmount: manual ? manualAmount : undefined,
       billedMonths: months,
       attendanceDates: dates,
       attendanceIds: dates.map((date) => line.attendanceIds![line.attendanceDates!.indexOf(date)]),
@@ -42,7 +76,7 @@ export function applyBillingSelection(summary: StudentFeeSummary, selection?: Bi
       monthlyFeeApplied: monthlyFeeAmount > 0,
       monthlyFeeAmount,
       sessionAmount,
-      monthlyFeeNote: months.length ? `Selected monthly fees for ${months.join(", ")}.` : "No monthly fees selected.",
+      monthlyFeeNote: manual ? "Total entered manually for this invoice." : months.length ? `Selected monthly fees for ${months.join(", ")}.` : "No monthly fees selected.",
       calculatedAmount: Math.round((monthlyFeeAmount + sessionAmount) * 100) / 100,
     };
   });

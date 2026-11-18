@@ -107,6 +107,26 @@ test('an oversized description continues without losing text or covering the hea
   }
 });
 
+test('PDF shows manual After School totals without multiplying by months or the configured rate', async () => {
+  const { build, draws } = renderer();
+  await build({
+    invoice: {
+      invoiceNumber: 'MANUAL-1', studentName: 'Student', studentCode: 'ST1', status: 'Unpaid',
+      invoiceDate: '2083-06-12', billingMonth: '2083-06',
+      subtotal: 1750.25, totalAmount: 1750.25, discount: 0, paidAmount: 0, dueAmount: 1750.25,
+      lines: [{ activityName: 'After School', countedMonthly: true, billedMonths: ['2083-05', '2083-06'], monthlyFee: 5000, sessionFee: 999, manualAmount: 1750.25, amount: 1750.25 }],
+    },
+    customer: null, pan: '',
+    organization: { name: 'Academy', tagline: '', phone: '', email: '', website: '', address: '' },
+  });
+  const values = draws.map((draw) => draw.value.replace(/\n/g, ' '));
+  assert.ok(values.includes('1 charge'));
+  assert.ok(values.includes('NPR 1,750.25'));
+  assert.ok(values.some((value) => value.includes('Manual total') && value.includes('2083-05, 2083-06')));
+  assert.ok(!values.includes('NPR 5,000.00'));
+  assert.ok(!values.includes('NPR 999.00'));
+});
+
 test('PDF shows billed class counts, dates and monthly rates consistently', async () => {
   const { build, draws } = renderer();
   await build({

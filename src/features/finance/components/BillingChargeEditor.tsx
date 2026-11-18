@@ -1,6 +1,6 @@
 import { formatBSDate } from "@/utils/nepali-date";
 import type { StudentFeeSummary } from "../services/fee-calculation.service";
-import type { ActivityBillingSelection, BillingSelection } from "../services/billing-selection.service";
+import { automaticBillingAmount, hasUnbilledCharges, type ActivityBillingSelection, type BillingSelection } from "../services/billing-selection.service";
 
 interface Props {
   summary: StudentFeeSummary;
@@ -16,23 +16,43 @@ export default function BillingChargeEditor({ summary, selection, onChange, disa
       <legend className="sr-only">Choose charges for this invoice</legend>
       <div>
         <h3 className="font-semibold text-slate-900">Choose charges for this invoice</h3>
-        <p className="mt-1 text-sm text-slate-500">Select activities, months and session dates. Advance sessions are labeled. Totals update immediately. Anything unchecked can be billed later.</p>
+        <p className="mt-1 text-sm text-slate-500">Select activities, months and session dates. Totals are calculated automatically, and you can edit any activity total. Advance sessions are labeled. Anything unchecked can be billed later.</p>
       </div>
       {summary.lines.map((line) => {
         const chosen = selection[line.enrollmentId];
         if (!chosen) return null;
         const dates = line.attendanceDates ?? [];
         const months = line.billedMonths ?? [];
+        const manual = chosen.manualAmount !== undefined;
+        const hasCharges = hasUnbilledCharges(line);
+        const hasSelectedEvents = Boolean((line.countedMonthly ? chosen.months : chosen.attendanceDates).length);
         return (
           <div key={line.enrollmentId} className="rounded-xl border border-slate-200 p-4">
             <label className="flex items-center gap-3 font-medium text-slate-900">
-              <input type="checkbox" checked={chosen.included} disabled={line.calculatedAmount <= 0} onChange={(event) => update(line.enrollmentId, { included: event.target.checked })} />
+              <input type="checkbox" checked={chosen.included} disabled={!hasCharges} onChange={(event) => update(line.enrollmentId, { included: event.target.checked })} />
               {line.activityName}
-              <span className="text-xs font-normal text-slate-500">{line.countedMonthly ? "Monthly" : "Per session"}</span>
+              <span className="text-xs font-normal text-slate-500">{manual ? "Manual total" : line.countedMonthly ? "Monthly" : "Per session"}</span>
             </label>
-            {line.calculatedAmount <= 0 ? <p className="mt-2 text-sm text-slate-500">No unbilled charges in this period.</p> : (
+            {!hasCharges ? <p className="mt-2 text-sm text-slate-500">No unbilled charges in this period.</p> : (
               <fieldset disabled={!chosen.included} className="mt-3 space-y-3 disabled:opacity-50">
                 <legend className="sr-only">{line.activityName} charges</legend>
+                <div>
+                  <label className="flex flex-wrap items-center gap-3 text-sm font-medium text-slate-700">
+                    {line.activityName} total (Rs.)
+                    <input aria-label={`${line.activityName} total for this invoice`} aria-describedby={`manual-total-${line.enrollmentId}`}
+                      type="number" min={0.01} step="0.01" inputMode="decimal" required={chosen.included && hasSelectedEvents}
+                      disabled={!hasSelectedEvents} className="ui-field w-40 px-3" placeholder="Enter total"
+                      value={chosen.manualAmount ?? automaticBillingAmount(line, chosen)}
+                      onChange={(event) => update(line.enrollmentId, { manualAmount: event.target.value === "" ? "" : Number(event.target.value) })} />
+                  </label>
+                  <p id={`manual-total-${line.enrollmentId}`} className="mt-2 text-xs text-slate-500">{manual
+                    ? "Your entered total is used once for this invoice and stays fixed when you change months or dates."
+                    : "Calculated from the selected months or dates. Edit this total to change the charge for this invoice."}</p>
+                  {manual && <button type="button" aria-label={`Use calculated amount for ${line.activityName}`}
+                    className="mt-2 text-sm font-medium text-brand-700 underline" onClick={() => update(line.enrollmentId, { manualAmount: undefined })}>
+                    Use calculated amount
+                  </button>}
+                </div>
                 {line.countedMonthly ? (
                   <div className="flex flex-wrap gap-3">
                     {months.map((month) => <label key={month} className="flex items-center gap-2 rounded-lg bg-slate-50 px-3 py-2 text-sm">
