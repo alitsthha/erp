@@ -1212,6 +1212,130 @@ test('enrollments expire at the next Nepali month and require explicit renewal',
   }
 });
 
+test('past attendance uses enrolled months after expiry or renewal without including skipped months or dates before enrollment', () => {
+  const { isEnrollmentActiveOn } = loadModule('src/features/enrollments/utils/enrollment-eligibility.ts');
+  const { convertBSToAD } = loadModule('src/utils/nepali-date.ts');
+  for (const enrollmentDate of ['2083-06-25', convertBSToAD('2083-06-25')]) {
+    const expired = { status: 'Inactive', enrollmentDate, enrollmentMonthBS: '2083-06', enrolledMonthsBS: ['2083-06'] };
+    const renewed = { ...expired, status: 'Active', enrollmentMonthBS: '2083-08', enrolledMonthsBS: ['2083-06', '2083-08'] };
+    for (const enrollment of [expired, renewed]) {
+      assert.equal(isEnrollmentActiveOn(enrollment, '2083-06-24', '2083-08-02'), false);
+      assert.equal(isEnrollmentActiveOn(enrollment, '2083-06-25', '2083-08-02'), true);
+      assert.equal(isEnrollmentActiveOn(enrollment, '2083-07-10', '2083-08-02'), false);
+      assert.equal(isEnrollmentActiveOn(enrollment, '2083-09-01', '2083-08-02'), false);
+      assert.equal(isEnrollmentActiveOn(enrollment, '2083-13-01', '2083-08-02'), false);
+      assert.equal(isEnrollmentActiveOn(enrollment, '', '2083-08-02'), false);
+    }
+    assert.equal(isEnrollmentActiveOn(renewed, '2083-08-02', '2083-08-02'), true);
+    assert.equal(isEnrollmentActiveOn({ ...renewed, status: 'Inactive' }, '2083-08-02', '2083-08-02'), false);
+    assert.equal(isEnrollmentActiveOn({ ...expired, enrolledMonthsBS: [] }, '2083-06-25', '2083-08-02'), false);
+    const legacy = { ...expired, legacyActiveThroughMonthBS: '2083-07' };
+    assert.equal(isEnrollmentActiveOn(legacy, '2083-07-10', '2083-08-02'), true);
+    assert.equal(isEnrollmentActiveOn(legacy, '2083-08-02', '2083-08-02'), false);
+  }
+  const yearEnd = { status: 'Inactive', enrollmentDate: '2083-12-30', enrollmentMonthBS: '2083-12', enrolledMonthsBS: ['2083-12'] };
+  assert.equal(isEnrollmentActiveOn(yearEnd, '2083-12-30', '2084-01-01'), true);
+  assert.equal(isEnrollmentActiveOn(yearEnd, '2084-01-01', '2084-01-01'), false);
+});
+
+test('enrollment reads preserve past participation before applying current status, even before the monthly reset runs', async () => {
+  const calendar = loadModule('src/utils/calendar-date.ts');
+  const base = { studentId: 's1', activityId: 'after', enrollmentDate: '2083-06-25', activityName: 'AfterSchool' };
+  const db = database({
+    'enrollments/expired': { ...base, status: 'Inactive', enrollmentMonthBS: '2083-06', enrolledMonthsBS: ['2083-06'] },
+    'enrollments/renewed': { ...base, studentId: 's2', status: 'Active', enrollmentMonthBS: '2083-08', enrolledMonthsBS: ['2083-06', '2083-08'] },
+    'enrollments/awaiting-reset': { ...base, studentId: 's3', status: 'Active', enrollmentMonthBS: '2083-07', enrolledMonthsBS: ['2083-07'] },
+    'enrollments/legacy': { ...base, studentId: 's4', status: 'Active' },
+    'enrollments/never-active': { ...base, studentId: 's5', status: 'Inactive', enrolledMonthsBS: [] },
+  });
+  const original = JSON.stringify([...db.data]);
+  db.mocks['@/utils/calendar-date'] = { ...calendar, getKathmanduToday: () => ({ bs: '2083-08-02' }) };
+  const service = loadModule('src/features/enrollments/services/enrollment.service.ts', db.mocks);
+  const { isEnrollmentActiveOn } = loadModule('src/features/enrollments/utils/enrollment-eligibility.ts', db.mocks);
+  const enrollments = await service.getAllEnrollments();
+  const eligible = (date) => [...enrollments].filter((item) => isEnrollmentActiveOn(item, date)).map((item) => item.id).sort();
+  assert.deepEqual(eligible('2083-06-25'), ['expired', 'legacy', 'renewed']);
+  assert.deepEqual(eligible('2083-07-20'), ['awaiting-reset', 'legacy']);
+  assert.deepEqual(eligible('2083-08-02'), ['renewed']);
+  const legacy = await service.getEnrollmentById('legacy');
+  assert.equal(legacy.status, 'Inactive');
+  assert.equal(legacy.legacyActiveThroughMonthBS, '2083-07');
+  assert.equal(isEnrollmentActiveOn(legacy, '2083-07-20'), true);
+  assert.equal(JSON.stringify([...db.data]), original);
+  assert.equal(db.writes, 0);
+  const { verifyClass } = loadModule('src/features/calendar/calendar.utils.ts', db.mocks);
+  const verification = verifyClass({ ...plannedClass(), records: [attendanceRow()] }, enrollments);
+  assert.equal(verification.eligible, 3);
+  assert.equal(verification.unmarked, 2);
+  const { getUnrecordedActivities } = loadModule('src/features/attendance/utils/attendance-tracking.ts', db.mocks);
+  assert.equal(getUnrecordedActivities(enrollments, [], '2083-07-20')[0].id, 'after');
+});
+
+test('attendance form loads missing students from the selected past month and preserves existing marks after unenrollment', async () => {
+  const calendar = loadModule('src/utils/calendar-date.ts');
+  const base = { activityId: 'after', activityName: 'AfterSchool', activityCode: 'AF', enrollmentDate: '2083-06-01',
+    enrollmentMonthBS: '2083-06', enrolledMonthsBS: ['2083-06'], status: 'Inactive', sessionFee: 100 };
+  const db = database({
+    'enrollments/e1': { ...base, studentId: 's1', studentName: 'Missing student', enrollmentCode: 'EN1' },
+    'enrollments/e2': { ...base, studentId: 's2', studentName: 'Recorded student', enrollmentCode: 'EN2' },
+    'enrollments/new': { ...base, studentId: 's3', status: 'Active', enrollmentDate: '2083-08-01', enrollmentMonthBS: '2083-08', enrolledMonthsBS: ['2083-08'] },
+    'enrollments/later': { ...base, studentId: 's4', enrollmentDate: '2083-06-26' },
+    'enrollments/other': { ...base, studentId: 's5', activityId: 'music' },
+    'attendances/r2': attendanceRow({ id: 'r2', enrollmentId: 'e2', studentId: 's2', status: 'Absent', sessionFee: 150, dueAmount: 0 }),
+  });
+  db.mocks['@/utils/calendar-date'] = { ...calendar, getKathmanduToday: () => ({ bs: '2083-08-02' }) };
+  const { getAllEnrollments } = loadModule('src/features/enrollments/services/enrollment.service.ts', db.mocks);
+  const enrollments = await getAllEnrollments();
+  let cursor = 0;
+  const states = [];
+  const effects = [];
+  db.mocks.react = {
+    ...require('react'),
+    useMemo: (fn) => fn(),
+    useEffect: (effect) => effects.push(effect),
+    useState: (initial) => {
+      const index = cursor++;
+      if (!(index in states)) states[index] = typeof initial === 'function' ? initial() : initial;
+      return [states[index], (next) => { states[index] = typeof next === 'function' ? next(states[index]) : next; }];
+    },
+  };
+  db.mocks['react-router-dom'] = { ...require('react-router-dom'), useNavigate: () => () => {} };
+  db.mocks['@zener/nepali-datepicker-react'] = { __esModule: true, default: () => null };
+  db.mocks['@/app/providers/AuthProvider'] = { useAuth: () => ({ role: 'admin', activityIds: [], isAdmin: true }) };
+  const Form = loadModule('src/features/attendance/forms/AttendanceForm.tsx', db.mocks).default;
+  const render = () => { cursor = 0; return Form({ enrollments, attendanceDate: '2083-06-25', activityId: 'after' }); };
+  render();
+  effects.splice(0).forEach((effect) => effect());
+  await new Promise(setImmediate);
+  const tree = render();
+  let roster;
+  const visit = (node) => {
+    if (Array.isArray(node)) return node.forEach(visit);
+    if (!node || typeof node !== 'object') return;
+    if (node.props?.table && node.props?.items) roster = node.props.items;
+    visit(node.props?.children);
+  };
+  visit(tree);
+  assert.ok(roster, 'the past-date roster is rendered');
+  assert.equal(roster.map((item) => item.studentId).join(','), 's1,s2');
+  assert.equal(roster[0].status, 'Present');
+  assert.equal(roster[1].status, 'Absent');
+  assert.equal(roster[1].attendanceId, 'r2');
+  assert.equal(roster[1].sessionFee, 150);
+  assert.equal(db.writes, 0);
+  db.mocks['@/firebase/config'].auth = { currentUser: { uid: 'admin', email: 'admin@gmail.com' } };
+  const attendance = loadModule('src/features/attendance/services/attendance.service.ts', db.mocks);
+  await attendance.saveBatchAttendance([{
+    ...attendanceRow({ id: undefined }), sessionDate: '2083-06-25', sessionFee: 100,
+    chargeAmount: 100, dueAmount: 100, billingStatus: 'Due',
+  }]);
+  const saved = await attendance.getAttendanceByDate('2083-06-25');
+  assert.equal(saved.length, 2);
+  assert.equal(saved.find((item) => item.studentId === 's1').status, 'Present');
+  assert.equal(saved.find((item) => item.studentId === 's2').status, 'Absent');
+  assert.equal(db.data.get('enrollments/e1').status, 'Inactive');
+});
+
 test('revoking and reactivating keeps the enrollment identity, start date, fees and attendance', async () => {
   const enrollment = { studentId: 's1', activityId: 'a1', status: 'Active', enrollmentDate: '2083-06-25', sessionFee: 100 };
   const attendance = attendanceRow({ enrollmentId: 'e1' });

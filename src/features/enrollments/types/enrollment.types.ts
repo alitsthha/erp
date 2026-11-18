@@ -20,7 +20,7 @@ export interface Enrollment {
 
   /** Participation must be renewed for each Nepali month. */
   enrollmentMonthBS?: string;
-  /** Historical months remain billable after participation expires. */
+  /** Historical months support attendance corrections and billing after participation expires. */
   enrolledMonthsBS?: string[];
   legacyActiveThroughMonthBS?: string;
   monthlyResetMonthBS?: string;

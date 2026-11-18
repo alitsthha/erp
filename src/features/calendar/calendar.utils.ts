@@ -34,7 +34,7 @@ export function buildCalendarItems(records: Attendance[], entries: CalendarEntry
 }
 
 export function verifyClass(item: CalendarItem, enrollments: Enrollment[]) {
-  // These are current active enrollments, not a reconstruction of historic enrollment status.
+  // Verify participation for the class date using the same history as attendance entry.
   const eligible = new Set(enrollments.filter((enrollment) => {
     const start = normalizeEnrollmentDate(enrollment.enrollmentDate);
     return enrollment.activityId === item.activityId && start && isEnrollmentActiveOn(enrollment, item.dateBS);

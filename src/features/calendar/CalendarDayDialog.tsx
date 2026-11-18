@@ -89,7 +89,7 @@ export default function CalendarDayDialog({ date, today, items, colors = {}, act
             <h3 className="mt-1 flex items-center gap-2 font-semibold text-slate-900">{item.activityId && <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-full border border-black/20" style={{ backgroundColor: colors[item.activityId]?.color || "#94A3B8" }} />}{item.type === "class" ? <Link className="calendar-brand-link underline-offset-4 hover:underline" to={attendanceLink(date, item.activityId)}>{item.activityName || item.title}</Link> : item.title}</h3>
             {item.type === "class" && <>
               <p className="mt-2 text-sm text-slate-600">{item.records.length ? `${item.records.length} recorded · ${present} present · ${absent} absent` : date < today ? "Attendance not recorded" : "Attendance pending"}</p>
-              {enrollmentsLoaded && <p className="mt-1 text-xs text-slate-500">{verification.eligible} currently active students enrolled by this date · {verification.unmarked} unmarked</p>}
+              {enrollmentsLoaded && <p className="mt-1 text-xs text-slate-500">{verification.eligible} students enrolled for this date · {verification.unmarked} unmarked</p>}
               {verification.beforeEnrollment > 0 && <p className="mt-2 text-sm text-amber-700">Review required: {verification.beforeEnrollment} attendance record(s) are before the student's enrollment date.</p>}
               <div className="mt-3 flex flex-wrap gap-3 text-sm font-medium">
                 <Link to={attendanceLink(date, item.activityId)} className="rounded-lg calendar-secondary-cta px-3 py-2">View attendance →</Link>

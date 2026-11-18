@@ -19,7 +19,10 @@ import { getKathmanduToday } from "@/utils/calendar-date";
 import { enrollmentHistory, enrollmentStatusForMonth, renewEnrollment } from "../../../../functions/src/shared/enrollment-month";
 
 function currentEnrollment(enrollment: Enrollment): Enrollment {
-  return { ...enrollment, status: enrollmentStatusForMonth(enrollment, getKathmanduToday().bs.slice(0, 7)) };
+  const month = getKathmanduToday().bs.slice(0, 7);
+  // Preserve participation before projecting today's status, including legacy
+  // enrollments waiting for the scheduled monthly reset. This does not write data.
+  return { ...enrollment, ...enrollmentHistory(enrollment, month), status: enrollmentStatusForMonth(enrollment, month) };
 }
 
 import {

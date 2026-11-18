@@ -127,7 +127,7 @@ export default function AttendanceForm({
   const { role, activityIds, isAdmin } = useAuth();
 
   /*
-   * Active enrollments.
+   * Enrollments eligible on the selected attendance date.
    */
   const activeEnrollments = useMemo(() => {
     return enrollments.filter((enrollment) => {
@@ -562,7 +562,7 @@ export default function AttendanceForm({
               onChange={(value) => {
                 if (!rosterHasChanges || window.confirm("Discard your attendance changes and switch dates?")) setSessionDate(value);
               }}
-              helperText="Attendance date in BS format"
+              helperText="Students are shown according to enrollment for the selected BS date."
             />
           </div>
         </div>
