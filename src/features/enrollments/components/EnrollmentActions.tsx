@@ -25,7 +25,7 @@ export default function EnrollmentActions({
     <div className="flex items-center justify-end gap-2">
       {onToggleStatus && <button type="button" onClick={onToggleStatus} disabled={busy}
         className="ui-button border border-slate-200 bg-white text-xs text-slate-700">
-        {busy ? "Saving…" : active ? "Revoke" : "Reactivate"}
+        {busy ? "Saving…" : active ? "Unenroll" : "Enroll this month"}
       </button>}
       {/* View */}
       <button

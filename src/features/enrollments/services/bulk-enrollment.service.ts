@@ -1,9 +1,9 @@
-import { addEnrollment, DuplicateEnrollmentError } from "./enrollment.service";
+import { addEnrollment, DuplicateEnrollmentError, setEnrollmentStatus } from "./enrollment.service";
 
 export type BulkEnrollmentResult = {
   studentId: string;
   activityId: string;
-  status: "created" | "skipped" | "failed";
+  status: "created" | "renewed" | "skipped" | "failed";
   message: string;
 };
 
@@ -25,8 +25,17 @@ export async function bulkEnrollStudents(
         results.push({ studentId, activityId, status: "created", message: "Enrolled" });
       } catch (error) {
         const duplicate = error instanceof DuplicateEnrollmentError;
-        results.push({ studentId, activityId, status: duplicate ? "skipped" : "failed",
-          message: duplicate ? "Already enrolled (active or inactive)" : error instanceof Error ? error.message : "Enrollment failed" });
+        if (duplicate && error.enrollment?.id && error.enrollment.status === "Inactive") {
+          try {
+            await setEnrollmentStatus(error.enrollment.id, "Active");
+            results.push({ studentId, activityId, status: "renewed", message: "Enrolled for this Nepali month" });
+          } catch (renewalError) {
+            results.push({ studentId, activityId, status: "failed", message: renewalError instanceof Error ? renewalError.message : "Renewal failed" });
+          }
+        } else {
+          results.push({ studentId, activityId, status: duplicate ? "skipped" : "failed",
+            message: duplicate ? "Already enrolled for this Nepali month" : error instanceof Error ? error.message : "Enrollment failed" });
+        }
       }
       onProgress?.(results.length);
     }

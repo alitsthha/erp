@@ -51,7 +51,11 @@ const sources = () => ({
   ],
 });
 function service(firestore = {}) {
-  return load('src/features/finance/services/finance-overview.service.ts', { 'firebase/firestore': firestore, '@/firebase/config': { db: {} }, '@/utils/calendar-date': { getKathmanduToday: () => ({ bs: '2083-08-01' }) } });
+  return load('src/features/finance/services/finance-overview.service.ts', {
+    'firebase/firestore': firestore, '@/firebase/config': { db: {} },
+    '@/utils/calendar-date': { getKathmanduToday: () => ({ bs: '2083-08-01' }) },
+    '@/utils/nepali-date': { ...load('src/utils/nepali-date.ts'), getCurrentBSDate: () => '2083-06-30' },
+  });
 }
 const sum = (rows) => Math.round(rows.reduce((total, row) => total + row.amount, 0) * 100) / 100;
 
@@ -135,12 +139,13 @@ test('overview subscription updates cards and detail records together and releas
   assert.equal(data.summary.outstandingAmount, 100);
   assert.equal(sum(api.outstandingRows(data)), 100);
   const plannedTotal = data.expectedIncome;
-  current.attendances = [{ id: 'live', enrollmentId: 'e2', studentId: 's1', activityId: 'a2', sessionDateBS: `${data.month}-02`, status: 'Present' }];
+  // Keep attendance before the fixture's mocked today, including on a real month rollover.
+  current.attendances = [{ id: 'live', enrollmentId: 'e2', studentId: 's1', activityId: 'a2', sessionDateBS: '2083-06-02', status: 'Present' }];
   emit('attendances');
   await new Promise(setImmediate);
   assert.equal(data.expectedIncome, plannedTotal - 400);
   assert.equal(sum(api.expectedIncomeRows(data)), data.expectedIncome);
-  current.daily_attendances = [{ id: 'daily', sessionDateBS: `${data.month}-03`, attendances: [{ enrollmentId: 'e2', studentId: 's1', activityId: 'a2', status: 'Present' }] }];
+  current.daily_attendances = [{ id: 'daily', sessionDateBS: '2083-06-03', attendances: [{ enrollmentId: 'e2', studentId: 's1', activityId: 'a2', status: 'Present' }] }];
   emit('daily_attendances');
   await new Promise(setImmediate);
   assert.equal(data.expectedIncome, plannedTotal - 300);
@@ -240,6 +245,8 @@ test('session calculation excludes attendance before enrollment or after today a
   const api = service();
   const source = sources();
   source.enrollments[1].enrollmentDate = '2083-06-10';
+  source.enrollments[1].enrollmentMonthBS = '2083-08';
+  source.enrollments[1].enrolledMonthsBS = ['2083-06', '2083-08'];
   source.attendances = [
     { id: 'beforeEnrollment', enrollmentId: 'e2', studentId: 's1', activityId: 'a2', sessionDateBS: '2083-06-09', status: 'Present' },
     { id: 'valid', enrollmentId: 'e2', studentId: 's1', activityId: 'a2', sessionDateBS: '2083-06-10', status: 'Present' },

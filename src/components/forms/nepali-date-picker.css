@@ -1,0 +1,19 @@
+/* Override the library's absolute placement and inline translate. Floating UI
+   keeps the body portal within the viewport, including in scrollable dialogs. */
+.zener-date-picker.erp-bs-datepicker-menu {
+  position: fixed;
+  transform: none !important;
+  width: 282px;
+  min-width: 0;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100dvh - 16px);
+  margin: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: 6px;
+  visibility: hidden;
+}
+
+.erp-bs-datepicker-menu[data-positioned="true"] {
+  visibility: visible;
+}

@@ -621,7 +621,7 @@ export default function EnrollmentForm({ enrollmentId }: Props) {
               </h2>
 
               <p className="mt-0.5 text-xs text-slate-500">
-                Active enrollments continue every month until revoked. Inactive (revoked) enrollments are excluded from new attendance; existing history is kept.
+                Active enrollments last for the current Nepali month and reset on the 1st of the next month. Select Active to enroll again for this month. Attendance and billing history are kept.
               </p>
             </div>
           </div>

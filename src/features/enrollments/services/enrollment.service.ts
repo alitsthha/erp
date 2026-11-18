@@ -9,12 +9,18 @@ import {
   getDocs,
   orderBy,
   query,
+  runTransaction,
   serverTimestamp,
-  updateDoc,
   where,
 } from "firebase/firestore";
 
 import { db } from "@/firebase/config";
+import { getKathmanduToday } from "@/utils/calendar-date";
+import { enrollmentHistory, enrollmentStatusForMonth, renewEnrollment } from "../../../../functions/src/shared/enrollment-month";
+
+function currentEnrollment(enrollment: Enrollment): Enrollment {
+  return { ...enrollment, status: enrollmentStatusForMonth(enrollment, getKathmanduToday().bs.slice(0, 7)) };
+}
 
 import {
   generateEnrollmentCode,
@@ -43,7 +49,7 @@ export async function getEnrollments(): Promise<Enrollment[]> {
       id: enrollmentDoc.id,
       ...enrollmentDoc.data(),
     })
-  ) as Enrollment[]);
+  ) as Enrollment[]).then((items) => items.map(currentEnrollment));
 }
 
 export async function getAllEnrollments(): Promise<Enrollment[]> {
@@ -69,10 +75,10 @@ export async function getEnrollmentById(
     return null;
   }
 
-  return (await hydrateActivityReferences([{
+  return currentEnrollment((await hydrateActivityReferences([{
     id: snapshot.id,
     ...snapshot.data(),
-  } as Enrollment]))[0];
+  } as Enrollment]))[0]);
 }
 
 /* =========================================================
@@ -138,7 +144,7 @@ async function ensureEnrollmentIsUnique(
 
   if (duplicate) {
     const [enrollment] = await hydrateActivityReferences([{ ...duplicate.data(), id: duplicate.id } as Enrollment]);
-    throw new DuplicateEnrollmentError(enrollment);
+    throw new DuplicateEnrollmentError(currentEnrollment(enrollment));
   }
 }
 
@@ -184,6 +190,7 @@ export async function addEnrollment(
     throw new Error("Selected monthly activity does not have a monthly fee configured.");
   }
 
+  const enrollmentMonthBS = getKathmanduToday().bs.slice(0, 7);
   const docRef = await addDoc(
     collection(db, "enrollments"),
     {
@@ -196,6 +203,8 @@ export async function addEnrollment(
       activityId: data.activityId,
 
       enrollmentDate: data.enrollmentDate,
+      enrollmentMonthBS,
+      enrolledMonthsBS: data.status === "Active" ? [enrollmentMonthBS] : [],
       sessionFee: numSessionFee,
       countedMonthly,
       monthlyFee: numMonthlyFee,
@@ -260,9 +269,13 @@ export async function updateEnrollment(
     throw new Error("Selected monthly activity does not have a monthly fee configured.");
   }
 
-  await updateDoc(
-    doc(db, "enrollments", enrollmentId),
-    {
+  const enrollmentRef = doc(db, "enrollments", enrollmentId);
+  await runTransaction(db, async (transaction) => {
+    const snapshot = await transaction.get(enrollmentRef);
+    if (!snapshot.exists()) throw new Error("Enrollment not found.");
+    const month = getKathmanduToday().bs.slice(0, 7);
+    transaction.update(enrollmentRef, {
+      ...(data.status === "Active" ? renewEnrollment(snapshot.data(), month) : enrollmentHistory(snapshot.data(), month)),
       studentId: data.studentId,
       studentName: student.fullName ?? "",
       studentCode: student.studentCode ?? "",
@@ -280,8 +293,8 @@ export async function updateEnrollment(
       status: data.status,
 
       updatedAt: serverTimestamp(),
-    }
-  );
+    });
+  });
 }
 
 /* =========================================================
@@ -304,8 +317,31 @@ export async function deleteEnrollment(
 export async function setEnrollmentStatus(enrollmentId: string, status: Enrollment["status"]): Promise<void> {
   if (!enrollmentId) throw new Error("Enrollment ID is required.");
   if (status !== "Active" && status !== "Inactive") throw new Error("Invalid enrollment status.");
-  await updateDoc(doc(db, "enrollments", enrollmentId), {
-    status,
-    updatedAt: serverTimestamp(),
+  const reference = doc(db, "enrollments", enrollmentId);
+  await runTransaction(db, async (transaction) => {
+    const snapshot = await transaction.get(reference);
+    if (!snapshot.exists()) throw new Error("Enrollment not found.");
+    const month = getKathmanduToday().bs.slice(0, 7);
+    transaction.update(reference, {
+      ...(status === "Active" ? renewEnrollment(snapshot.data(), month) : enrollmentHistory(snapshot.data(), month)),
+      status,
+      updatedAt: serverTimestamp(),
+    });
+  });
+}
+
+/** Manual billing explicitly authorizes its selected past/future charge months. */
+export async function includeEnrollmentBillingMonths(enrollmentId: string, months: string[]): Promise<void> {
+  const reference = doc(db, "enrollments", enrollmentId);
+  await runTransaction(db, async (transaction) => {
+    const snapshot = await transaction.get(reference);
+    if (!snapshot.exists()) throw new Error("Enrollment not found.");
+    const history = enrollmentHistory(snapshot.data(), getKathmanduToday().bs.slice(0, 7));
+    if (Array.isArray(snapshot.data().enrolledMonthsBS) && months.every((month) => snapshot.data().enrolledMonthsBS.includes(month))) return;
+    transaction.update(reference, {
+      ...history,
+      enrolledMonthsBS: [...new Set([...history.enrolledMonthsBS, ...months])].sort(),
+      updatedAt: serverTimestamp(),
+    });
   });
 }

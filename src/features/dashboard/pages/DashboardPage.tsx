@@ -1,4 +1,6 @@
 import { resolveActivityReferences } from "@/features/activities/utils/activity-reference";
+import { enrollmentStatusForMonth } from "@/features/enrollments/utils/enrollment-eligibility";
+import { useKathmanduToday } from "@/hooks/useKathmanduToday";
 import PaginatedList from "@/components/common/PaginatedList";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -126,7 +128,11 @@ export default function DashboardPage() {
 
   const [students, setStudents] = useState<DashboardStudent[]>([]);
   const [activities, setActivities] = useState<DashboardActivity[]>([]);
-  const [enrollments, setEnrollments] = useState<DashboardEnrollment[]>([]);
+  const [storedEnrollments, setEnrollments] = useState<DashboardEnrollment[]>([]);
+  const today = useKathmanduToday();
+  const enrollments = useMemo(() => storedEnrollments.map((item) => ({
+    ...item, status: enrollmentStatusForMonth(item, today.slice(0, 7)),
+  })), [storedEnrollments, today]);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);

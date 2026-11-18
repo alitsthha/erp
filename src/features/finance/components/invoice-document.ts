@@ -48,6 +48,8 @@ interface BillingLineDisplay {
   takenSessions?: number;
   heldSessions?: number;
   advanceSessions?: number;
+  attendanceDates?: string[];
+  advanceAttendanceDates?: string[];
 }
 
 export function billingLineQuantity(line: BillingLineDisplay): string {
@@ -56,23 +58,22 @@ export function billingLineQuantity(line: BillingLineDisplay): string {
       ? Math.round((line.monthlyFeeAmount ?? line.amount ?? line.monthlyFee) / line.monthlyFee) : 1);
     return `${months} ${months === 1 ? "month" : "months"}`;
   }
-  const taken = line.takenSessions ?? line.sessionCount ?? line.attendedSessions ?? 0;
-  if (line.advanceSessions) {
-    const billed = line.sessionCount ?? line.attendedSessions ?? 0;
-    return `${billed} ${billed === 1 ? "session" : "sessions"}`;
-  }
-  // Legacy invoices never saved actual held counts; don't present an expected
-  // monthly count as if it were a historical calendar count.
-  return line.heldSessions === undefined ? `${taken} sessions` : `${taken} / ${line.heldSessions}`;
+  // Match the classes charged on this invoice, including partial selections.
+  return String(line.sessionCount ?? line.attendedSessions ?? line.takenSessions ?? 0);
 }
 
 export function billingLineDetail(line: BillingLineDisplay): string {
   if (line.countedMonthly) return line.billedMonths?.length ? `Monthly: ${line.billedMonths.join(", ")} BS` : "Monthly fee";
-  const billed = line.sessionCount ?? line.attendedSessions ?? 0;
-  if (line.advanceSessions) return `${line.advanceSessions} advance ${line.advanceSessions === 1 ? "session" : "sessions"}; ${line.takenSessions ?? 0} taken / ${line.heldSessions ?? 0} held`;
-  return line.takenSessions !== undefined && billed !== line.takenSessions
-    ? `Taken / held; ${billed} ${billed === 1 ? "session" : "sessions"} billed`
-    : line.heldSessions === undefined ? "Billed sessions" : "Taken / held";
+  const dates = [...new Set(line.attendanceDates ?? [])].sort();
+  if (!dates.length) {
+    return line.advanceSessions
+      ? `Includes ${line.advanceSessions} advance ${line.advanceSessions === 1 ? "class" : "classes"}; class dates not recorded`
+      : "Class dates not recorded";
+  }
+  // Saved invoices store the advance count; those classes are the latest dates
+  // in the frozen attendance list. Previews also supply the exact advance dates.
+  const advanceDates = new Set(line.advanceAttendanceDates ?? (line.advanceSessions ? dates.slice(-line.advanceSessions) : []));
+  return `Class dates (BS): ${dates.map((date) => advanceDates.has(date) ? `${date} (advance)` : date).join(", ")}`;
 }
 
 export function billingLineRate(line: BillingLineDisplay): number {
@@ -90,7 +91,7 @@ export function invoiceRecipient({ invoice, customer }: InvoiceDocumentProps) {
 }
 
 export const INVOICE_PAYMENT_ACCOUNT = {
-  name: "Shreeju khadka",
-  number: "01623128616",
+  name: "Young explorers academy Private limited",
+  number: "2222040019316508",
   qrImage: "/pays.jpeg",
 };

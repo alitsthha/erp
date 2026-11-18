@@ -33,11 +33,13 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.setUserPassword = exports.deleteStudentCascade = exports.assignUserAccess = void 0;
+exports.setUserPassword = exports.deleteStudentCascade = exports.assignUserAccess = exports.resetMonthlyEnrollments = void 0;
 const admin = __importStar(require("firebase-admin"));
 const https_1 = require("firebase-functions/v2/https");
 const student_deletion_1 = require("./shared/student-deletion");
 const database_reset_1 = require("./database-reset");
+var monthly_enrollment_reset_1 = require("./monthly-enrollment-reset");
+Object.defineProperty(exports, "resetMonthlyEnrollments", { enumerable: true, get: function () { return monthly_enrollment_reset_1.resetMonthlyEnrollments; } });
 admin.initializeApp();
 const db = admin.firestore();
 const allowedRoles = new Set([

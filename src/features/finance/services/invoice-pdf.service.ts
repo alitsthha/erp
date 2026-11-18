@@ -121,7 +121,7 @@ export async function buildInvoicePdf(props: InvoiceDocumentProps): Promise<jsPD
   function tableHead() {
     pdf.setFillColor(color.blue);
     pdf.roundedRect(margin, y, contentWidth, 30, 5, 5, "F");
-    ["NO.", "ACTIVITY", "SESSIONS / PERIOD", "RATE", "AMOUNT"].forEach((label, index) => {
+    ["NO.", "ACTIVITY", "CLASSES / PERIOD", "RATE", "AMOUNT"].forEach((label, index) => {
       const x = index >= 3 ? edges[index + 1] - 10 : edges[index] + 9;
       text(label, x, y + 19, 7, index === 0 ? color.yellow : "#ffffff", true, index >= 3 ? "right" : "left");
     });

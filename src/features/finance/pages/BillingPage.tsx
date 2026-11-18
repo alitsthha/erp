@@ -3,6 +3,7 @@ import { saveManualBillingSessions, manualBillingSelection, type ManualBillingSe
 import UnbilledBillsSection from "../components/UnbilledBillsSection";
 import ConfirmDialog from "@/components/common/ConfirmDialog";
 import { useUnsavedWork } from "@/hooks/useUnsavedWork";
+import { normalizeWhatsappNumber } from "@/utils/phone-number";
 import { Link, useSearchParams } from "react-router-dom";
 import { useAuth } from "@/app/providers/AuthProvider";
 import SearchableSelect from "@/components/forms/SearchableSelect";
@@ -335,11 +336,6 @@ async function handleDownloadInvoicePdf() {
   } finally {
     setExportingInvoicePdf(false);
   }
-}
-
-function normalizeWhatsappNumber(value: string): string {
-  const digitsOnly = value.replace(/\D/g, "");
-  return digitsOnly.startsWith("0") ? digitsOnly.slice(1) : digitsOnly;
 }
 
 async function handleSendInvoiceSelection(method: "mail" | "whatsapp") {
@@ -1022,7 +1018,7 @@ async function handleSendInvoiceSelection(method: "mail" | "whatsapp") {
                     </th>
 
                     <th className="px-4 py-3 font-semibold">
-                      Sessions / period
+                      Classes / period
                     </th>
 
                     <th className="px-4 py-3 font-semibold">
@@ -1077,11 +1073,11 @@ async function handleSendInvoiceSelection(method: "mail" | "whatsapp") {
                                 line.activityCode
                               }
                             </p>
+                            <p className="mt-1 text-xs text-slate-500">{billingLineDetail(line)}</p>
                           </td>
 
                           <td className="px-4 py-3 text-sm text-slate-700">
                             {billingLineQuantity(line)}
-                            <span className="block text-xs text-slate-500">{billingLineDetail(line)}</span>
                           </td>
 
                           <td className="px-4 py-3 text-sm text-slate-700">
@@ -1153,15 +1149,15 @@ async function handleSendInvoiceSelection(method: "mail" | "whatsapp") {
                         </p>
                       </div>
 
+                      <p className="mt-2 text-xs text-slate-500">{billingLineDetail(line)}</p>
                       <div className="mt-4 grid grid-cols-3 gap-3 border-t border-slate-100 pt-3">
                         <div>
                           <p className="text-xs text-slate-400">
-                            Sessions / period
+                            Classes / period
                           </p>
 
                           <p className="mt-1 text-sm font-medium text-slate-700">
                             {billingLineQuantity(line)}
-                            <span className="block text-xs text-slate-500">{billingLineDetail(line)}</span>
                           </p>
                         </div>
 

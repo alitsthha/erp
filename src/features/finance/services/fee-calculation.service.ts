@@ -1,4 +1,5 @@
 import type { Student } from "@/features/students/types/student.types";
+import { hasEnrollmentBillingHistory, isEnrollmentBillableInMonth } from "@/features/enrollments/utils/enrollment-eligibility";
 import { hydrateActivityReferences } from "@/features/activities/services/activity-reference.service";
 import {
   collection,
@@ -760,7 +761,7 @@ export async function calculateStudentMonthlyFee(
   }
   const activeEnrollments = enrollments.filter((enrollment) => {
     const started = normalizeBsDate(enrollment.enrollmentDate);
-    return enrollment.status === "Active" && (!started || started <= cutoff);
+    return hasEnrollmentBillingHistory(enrollment) && (!started || started <= cutoff);
   });
   const todayBS = getKathmanduToday().bs;
   const attendanceCutoff = options?.includeFutureAttendance ? cutoff : [cutoff, todayBS].sort()[0];
@@ -810,7 +811,7 @@ export async function calculateStudentMonthlyFee(
     line.advanceAttendanceDates = line.attendanceDates.filter((date) => date > todayBS);
     line.advanceSessions = line.advanceAttendanceDates.length;
     // A flat monthly fee starts in the enrollment month, never in earlier months.
-    const eligibleMonths = billingMonths.filter((value) => !enrollmentDate || value >= enrollmentDate.slice(0, 7));
+    const eligibleMonths = billingMonths.filter((value) => (!enrollmentDate || value >= enrollmentDate.slice(0, 7)) && isEnrollmentBillableInMonth(enrollment, value, todayBS.slice(0, 7)));
     grossAmount += line.countedMonthly ? line.monthlyFee * eligibleMonths.length : attendance.length * line.sessionFee;
     line.billedMonths = line.countedMonthly ? eligibleMonths.filter((value) => !billed.months.has(value)) : [];
     line.attendanceIds = line.countedMonthly ? [] : unbilledAttendance.map((item) => item.id!);
@@ -884,7 +885,7 @@ export async function calculateAllStudentMonthlyFees(
 
   if (previewData) {
     return Promise.all([...previewData.enrollmentsByStudent.entries()]
-      .filter(([, enrollments]) => enrollments.some((enrollment) => enrollment.status === "Active"))
+      .filter(([, enrollments]) => enrollments.some(hasEnrollmentBillingHistory))
       .map(([studentId]) => calculateStudentMonthlyFee(studentId, period, options, previewData)));
   }
 
@@ -894,7 +895,7 @@ export async function calculateAllStudentMonthlyFees(
     ...enrollmentDoc.data(),
   })) as Enrollment[];
 
-  const activeEnrollments = enrollments.filter((enrollment) => enrollment.status === "Active");
+  const activeEnrollments = enrollments.filter(hasEnrollmentBillingHistory);
   const studentIds = Array.from(new Set(activeEnrollments.map((enrollment) => enrollment.studentId)));
 
   const results: StudentFeeSummary[] = [];

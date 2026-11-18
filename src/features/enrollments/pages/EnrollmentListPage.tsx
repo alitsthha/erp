@@ -1,4 +1,6 @@
 import { useSessionState } from "@/hooks/useSessionState";
+import { useKathmanduToday } from "@/hooks/useKathmanduToday";
+import { enrollmentStatusForMonth } from "../utils/enrollment-eligibility";
 import { useAuth } from "@/app/providers/AuthProvider";
 import ListSortControl from "@/components/common/ListSortControl";
 import {
@@ -45,7 +47,7 @@ export default function EnrollmentListPage() {
     setError(null);
     try {
       await setEnrollmentStatus(enrollment.id, status);
-      setEnrollments((items) => items.map((item) => item.id === enrollment.id ? { ...item, status } : item));
+      await loadEnrollments();
     } catch (error) {
       console.error(error);
       setError("Unable to update enrollment status. Please try again.");
@@ -55,8 +57,12 @@ export default function EnrollmentListPage() {
     }
   };
 
-  const [enrollments, setEnrollments] =
+  const [storedEnrollments, setEnrollments] =
     useState<Enrollment[]>([]);
+  const today = useKathmanduToday();
+  const enrollments = useMemo(() => storedEnrollments.map((item) => ({
+    ...item, status: enrollmentStatusForMonth(item, today.slice(0, 7)),
+  })), [storedEnrollments, today]);
 
   const [loading, setLoading] =
     useState(true);
@@ -219,8 +225,8 @@ export default function EnrollmentListPage() {
           </h1>
 
           <p className="mt-1 max-w-2xl text-sm text-slate-500">
-            Enrollments stay active across months until revoked. Revoke an enrollment
-            when a student stops classes; their attendance history is preserved.
+            All enrollments reset on the 1st of each Nepali month. Enroll students
+            again for the new month; attendance and billing history are preserved.
           </p>
         </div>
 

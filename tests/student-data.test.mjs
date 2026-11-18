@@ -47,15 +47,27 @@ test('student and guardian names normalize any number of words', () => {
   assert.equal(studentSchema.safeParse({ ...studentData, fullName: '   ' }).success, false);
 });
 
-test('contacts require exactly ten ASCII digits starting with 98', () => {
-  for (const guardianPhone of ['9812345678', '9800000000', '9899999999']) {
+test('contacts require exactly ten ASCII digits starting with 98 or 97', () => {
+  for (const guardianPhone of ['9812345678', '9800000000', '9899999999', '9712345678', '9700000000', '9799999999']) {
     assert.equal(studentSchema.safeParse({ ...studentData, guardianPhone }).success, true);
+    assert.equal(studentSchema.safeParse({ ...studentData, parentPhone: guardianPhone }).success, true);
   }
-  for (const guardianPhone of ['', '981234567', '98123456789', '9712345678', '98abcdefgh', '+9779812345678', '98 2345678']) {
+  for (const guardianPhone of ['', '981234567', '98123456789', '971234567', '97123456789', '9612345678', '9912345678', '98abcdefgh', '97abcdefgh', '+9779812345678', '98 2345678']) {
     assert.equal(studentSchema.safeParse({ ...studentData, guardianPhone }).success, false, guardianPhone);
   }
   assert.equal(studentSchema.safeParse({ ...studentData, parentPhone: '' }).success, true);
-  assert.equal(studentSchema.safeParse({ ...studentData, parentPhone: '9712345678' }).success, false);
+  assert.equal(studentSchema.safeParse({ ...studentData, parentPhone: '9612345678' }).success, false);
+});
+
+test('WhatsApp links include the Nepal country code for local 98 and 97 contacts', () => {
+  const { normalizeWhatsappNumber } = loadModule('src/utils/phone-number.ts');
+  for (const localNumber of ['9812345678', '9712345678']) {
+    assert.equal(normalizeWhatsappNumber(localNumber), `977${localNumber}`);
+    assert.equal(normalizeWhatsappNumber(`+977 ${localNumber}`), `977${localNumber}`);
+    assert.equal(normalizeWhatsappNumber(`977${localNumber}`), `977${localNumber}`);
+  }
+  assert.equal(normalizeWhatsappNumber('+44 7700 900123'), '447700900123');
+  assert.equal(normalizeWhatsappNumber(''), '');
 });
 
 function database(initial = {}, callableError = null) {
@@ -118,11 +130,16 @@ function database(initial = {}, callableError = null) {
 test('student saves validate contacts before any database write', async () => {
   const db = database();
   const service = loadModule('src/features/students/services/student.service.ts', db.mocks);
-  await assert.rejects(service.addStudent({ ...studentData, guardianPhone: '9712345678' }));
+  await assert.rejects(service.addStudent({ ...studentData, guardianPhone: '9612345678' }));
   await assert.rejects(service.updateStudent('s1', { guardianPhone: '981' }));
   assert.equal(db.writes, 0);
   const id = await service.addStudent(studentData);
   assert.equal(db.data.get(`students/${id}`).fullName, 'Test User This');
+  const whatsappId = await service.addStudent({ ...studentData, guardianPhone: '9712345678' });
+  assert.equal(db.data.get(`students/${whatsappId}`).guardianPhone, '9712345678');
+  await service.updateStudent(id, { guardianPhone: '9700000000', parentPhone: '9799999999' });
+  assert.equal(db.data.get(`students/${id}`).guardianPhone, '9700000000');
+  assert.equal(db.data.get(`students/${id}`).parentPhone, '9799999999');
 });
 
 test('duplicate enrollment returns the existing record without creating another', async () => {
@@ -293,6 +310,7 @@ test('cloud deletion rejects outstanding balances before constructing a write ba
     batch: () => { batchCalls++; throw new Error('Must not reach deletion'); },
   };
   const server = loadModule('functions/src/index.ts', {
+    './monthly-enrollment-reset': {},
     'firebase-admin': { initializeApp: () => {}, firestore: () => db },
     'firebase-functions/v2/https': { onCall: (...args) => args.at(-1), HttpsError },
   });
@@ -1179,15 +1197,17 @@ test('Nepal midnight starts a new BS month even when the UTC date has not change
   assert.equal(new Date(midnight - 1).toISOString().slice(0, 10), new Date(midnight).toISOString().slice(0, 10));
 });
 
-test('permanent enrollments remain eligible across months and years until revoked', () => {
+test('enrollments expire at the next Nepali month and require explicit renewal', () => {
   const { isEnrollmentActiveOn } = loadModule('src/features/enrollments/utils/enrollment-eligibility.ts');
   const { convertBSToAD } = loadModule('src/utils/nepali-date.ts');
   for (const enrollmentDate of ['2083-06-25', convertBSToAD('2083-06-25')]) {
     const enrollment = { status: 'Active', enrollmentDate };
     assert.equal(isEnrollmentActiveOn(enrollment, '2083-06-24'), false);
-    for (const date of ['2083-06-25', '2083-07-01', '2084-01-01']) {
-      assert.equal(isEnrollmentActiveOn(enrollment, date), true);
+    assert.equal(isEnrollmentActiveOn(enrollment, '2083-06-25'), true);
+    for (const date of ['2083-07-01', '2084-01-01']) {
+      assert.equal(isEnrollmentActiveOn(enrollment, date), false);
       assert.equal(isEnrollmentActiveOn({ ...enrollment, status: 'Inactive' }, date), false);
+      assert.equal(isEnrollmentActiveOn({ ...enrollment, enrollmentMonthBS: date.slice(0, 7) }, date), true);
     }
   }
 });
@@ -1196,15 +1216,33 @@ test('revoking and reactivating keeps the enrollment identity, start date, fees 
   const enrollment = { studentId: 's1', activityId: 'a1', status: 'Active', enrollmentDate: '2083-06-25', sessionFee: 100 };
   const attendance = attendanceRow({ enrollmentId: 'e1' });
   const db = database({ 'enrollments/e1': enrollment, 'attendances/r1': attendance });
+  db.mocks['@/utils/calendar-date'] = { getKathmanduToday: () => ({ bs: '2083-08-01' }) };
   const { setEnrollmentStatus } = loadModule('src/features/enrollments/services/enrollment.service.ts', db.mocks);
   await setEnrollmentStatus('e1', 'Inactive');
   assert.equal(db.data.get('enrollments/e1').status, 'Inactive');
   assert.equal(db.data.get('attendances/r1'), attendance);
   await setEnrollmentStatus('e1', 'Active');
-  assert.deepEqual(db.data.get('enrollments/e1'), { ...enrollment, updatedAt: 'server-time' });
+  const renewed = db.data.get('enrollments/e1');
+  assert.deepEqual({ ...renewed, enrolledMonthsBS: [...renewed.enrolledMonthsBS] }, { ...enrollment, enrollmentMonthBS: '2083-08', enrolledMonthsBS: ['2083-06', '2083-08'], legacyActiveThroughMonthBS: '2083-07', updatedAt: 'server-time' });
   assert.equal(db.data.get('attendances/r1'), attendance);
   await assert.rejects(setEnrollmentStatus('', 'Inactive'), /ID is required/);
   await assert.rejects(setEnrollmentStatus('e1', 'Invalid'), /Invalid enrollment status/);
+});
+
+test('enrollment reads show old cycles as inactive even before the scheduled reset runs', async () => {
+  const db = database({
+    'enrollments/old': { status: 'Active', enrollmentDate: '2083-07-30', enrollmentMonthBS: '2083-07', enrolledMonthsBS: ['2083-07'] },
+    'enrollments/renewed': { status: 'Active', enrollmentDate: '2080-01-01', enrollmentMonthBS: '2083-08', enrolledMonthsBS: ['2083-08'] },
+  });
+  db.mocks['@/utils/calendar-date'] = { getKathmanduToday: () => ({ bs: '2083-08-01' }) };
+  const service = loadModule('src/features/enrollments/services/enrollment.service.ts', db.mocks);
+  const enrollments = await service.getEnrollments();
+  assert.equal(enrollments.find((item) => item.id === 'old').status, 'Inactive');
+  assert.equal(enrollments.find((item) => item.id === 'renewed').status, 'Active');
+  assert.equal(db.writes, 0, 'reading the roster does not require an admin write');
+  await service.setEnrollmentStatus('old', 'Active');
+  assert.equal((await service.getEnrollmentById('old')).status, 'Active');
+  assert.equal(db.data.get('enrollments/old').enrollmentDate, '2083-07-30');
 });
 
 test('attendance month clock refreshes at Nepal midnight and after a suspended tab resumes', () => {
@@ -1264,7 +1302,7 @@ function manualBillingDatabase(extra = {}) {
   return db;
 }
 
-test('manual billing creates permanent enrollments, audited attendance and daily summaries and is safe to repeat', async () => {
+test('manual billing creates monthly enrollments, audited attendance and daily summaries and is safe to repeat', async () => {
   const db = manualBillingDatabase();
   const { saveManualBillingSessions } = loadModule('src/features/finance/services/manual-billing.service.ts', db.mocks);
   const sessions = [

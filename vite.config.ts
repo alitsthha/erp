@@ -19,7 +19,7 @@ export default defineConfig(({ mode }) => {
     ],
     resolve: {
       // The date picker includes older React peers; use the app's single renderer.
-      dedupe: ["react", "react-dom"],
+      dedupe: ["react", "react-dom", "nepali-date-converter"],
       alias: {
         "@": path.resolve(__dirname, "./src"),
       },

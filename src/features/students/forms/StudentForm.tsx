@@ -320,7 +320,7 @@ export default function StudentForm({
               htmlFor="guardianPhone"
               className="mb-2 block text-sm font-medium text-slate-700"
             >
-              Contact Number <span className="text-red-500">*</span>
+              Contact / WhatsApp Number <span className="text-red-500">*</span>
             </label>
 
             <div className="relative">
@@ -336,7 +336,7 @@ export default function StudentForm({
                 maxLength={10}
                 aria-describedby="guardianPhone-help"
                 aria-invalid={Boolean(errors.guardianPhone)}
-                placeholder="98XXXXXXXX"
+                placeholder="98XXXXXXXX or 97XXXXXXXX"
                 autoComplete="tel"
                 {...register("guardianPhone")}
                 className={`ui-field w-full bg-white ui-field-leading pr-4 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:ring-2 ${
@@ -348,7 +348,7 @@ export default function StudentForm({
             </div>
 
             <p id="guardianPhone-help" className="mt-1.5 text-xs text-slate-500">
-              Enter 10 digits starting with 98, for example 9812345678.
+              Enter 10 digits starting with 98 or 97. Use a WhatsApp number to receive invoices on WhatsApp.
             </p>
             {errors.guardianPhone && (
               <p className="mt-1.5 text-xs font-medium text-red-500">
@@ -368,7 +368,7 @@ export default function StudentForm({
                 type="tel"
                 inputMode="numeric"
                 maxLength={10}
-                placeholder="98XXXXXXXX"
+                placeholder="98XXXXXXXX or 97XXXXXXXX"
                 {...register("parentPhone")}
                 aria-invalid={Boolean(errors.parentPhone)}
                 className="ui-field w-full px-4 outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-50"

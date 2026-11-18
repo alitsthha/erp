@@ -50,7 +50,7 @@ export default function ParentInformation() {
             type="tel"
             inputMode="numeric"
             maxLength={10}
-            placeholder="98XXXXXXXX"
+            placeholder="98XXXXXXXX or 97XXXXXXXX"
             className="ui-field w-full p-3 focus:border-brand-600 focus:outline-none"
           />
 

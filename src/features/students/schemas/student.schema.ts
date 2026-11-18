@@ -2,8 +2,8 @@ import { z } from "zod";
 import { formatPersonName } from "../../../utils/person-name";
 
 export const contactNumberSchema = z.string().trim().regex(
-  /^98[0-9]{8}$/,
-  "Contact number must be exactly 10 digits and start with 98"
+  /^9[78][0-9]{8}$/,
+  "Contact number must be exactly 10 digits and start with 98 or 97"
 );
 
 export const studentSchema = z.object({

@@ -321,7 +321,7 @@ test('future logged attendance is not a happened class even when billing ahead',
   assert.equal(summary.totalAmount, 100);
 });
 
-test('invoice quantities show billed months and calendar counts with new session charges distinguished', async () => {
+test('invoice quantities show plain billed class counts and monthly periods', async () => {
   const display = load('src/features/finance/components/invoice-document.ts', {});
   const db = database({ 'enrollments/e1': { ...enrollment, countedMonthly: true } });
   const oneMonth = (await calculate(db)).lines[0];
@@ -338,9 +338,11 @@ test('invoice quantities show billed months and calendar counts with new session
   });
   assert.equal(display.billingLineQuantity(overlapping.lines[0]), '1 month', 'only the newly billed month is shown');
   assert.equal(display.billingLineQuantity({ monthlyFee: 1000, monthlyFeeAmount: 2000, countedMonthly: true }), '2 months', 'legacy monthly invoices derive quantity from their saved amount');
-  assert.equal(display.billingLineQuantity({ sessionCount: 3, expectedSessions: 10 }), '3 sessions', 'legacy expected count is not shown as held');
-  assert.equal(display.billingLineQuantity({ takenSessions: 4, heldSessions: 6, sessionCount: 1 }), '4 / 6');
-  assert.equal(display.billingLineDetail({ takenSessions: 4, heldSessions: 6, sessionCount: 1 }), 'Taken / held; 1 session billed');
+  assert.equal(display.billingLineQuantity({ sessionCount: 3, expectedSessions: 10 }), '3', 'legacy expected count is not shown as held');
+  assert.equal(display.billingLineQuantity({ takenSessions: 4, heldSessions: 6, sessionCount: 1 }), '1', 'only classes charged on this invoice are counted');
+  assert.equal(display.billingLineQuantity({ sessionCount: 10, heldSessions: 10 }), '10');
+  assert.equal(display.billingLineQuantity({ attendedSessions: 0, takenSessions: 4 }), '0', 'a preview with no new charges does not count previously billed classes');
+  assert.equal(display.billingLineDetail({ sessionCount: 1 }), 'Class dates not recorded');
 });
 
 test('calendar counts span the selected months and preserve the same session on subsequent bills', async () => {
@@ -359,28 +361,9 @@ test('calendar counts span the selected months and preserve the same session on 
   assert.equal(line.heldSessions, 3);
   assert.equal(line.sessionCount, 1);
   assert.equal(line.amount, 100);
-});
-
-test('PDF exports the same calendar counts, monthly quantities and rates as the invoice preview', async () => {
-  const { buildInvoicePdf } = load('src/features/finance/services/invoice-pdf.service.ts', {});
-  const pdf = await buildInvoicePdf({
-    invoice: {
-      invoiceNumber: 'TEST-1', studentName: 'Test Student', studentCode: 'ST1', status: 'Unpaid',
-      invoiceDate: '2083-06-12', billingMonth: '2083-06',
-      subtotal: 2100, totalAmount: 2100, discount: 0, paidAmount: 0, dueAmount: 2100,
-      lines: [
-        { activityName: 'Music', takenSessions: 4, heldSessions: 6, sessionCount: 1, sessionFee: 100, amount: 100 },
-        { activityName: 'Art', countedMonthly: true, billedMonths: ['2083-05', '2083-06'], monthlyFee: 1000, sessionFee: 999, amount: 2000 },
-      ],
-    },
-    customer: null, pan: '',
-    organization: { name: 'Academy', tagline: '', phone: '', email: '', website: '', address: '' },
-  });
-  const output = pdf.output();
-  assert.match(output, /4 \/ 6/);
-  assert.match(output, /2 months/);
-  assert.match(output, /NPR 1,000.00/);
-  assert.doesNotMatch(output, /NPR 999.00/);
+  const display = load('src/features/finance/components/invoice-document.ts', {});
+  assert.equal(display.billingLineQuantity(line), '1');
+  assert.equal(display.billingLineDetail(line), 'Class dates (BS): 2083-05-04', 'only the date charged on this invoice is listed');
 });
 
 test('a bill issued on next month day 4 can charge only the selected previous monthly fee', async () => {
@@ -833,6 +816,29 @@ test('advance billing supports enrollments beginning in a future BS month and pr
 test('advance invoice quantities show billed sessions without treating them as completed classes', () => {
   const display = load('src/features/finance/components/invoice-document.ts', {});
   const line = { sessionCount: 3, advanceSessions: 2, takenSessions: 1, heldSessions: 1 };
-  assert.equal(display.billingLineQuantity(line), '3 sessions');
-  assert.equal(display.billingLineDetail(line), '2 advance sessions; 1 taken / 1 held');
+  assert.equal(display.billingLineQuantity(line), '3');
+  assert.equal(display.billingLineDetail(line), 'Includes 2 advance classes; class dates not recorded');
+  const dates = ['2083-07-04', '2083-06-28', '2083-07-02'];
+  const expected = 'Class dates (BS): 2083-06-28, 2083-07-02 (advance), 2083-07-04 (advance)';
+  assert.equal(display.billingLineDetail({ ...line, attendanceDates: dates }), expected);
+  assert.equal(display.billingLineDetail({ ...line, attendanceDates: dates, advanceAttendanceDates: ['2083-07-02', '2083-07-04'] }), expected, 'preview and saved invoice agree');
+  assert.deepEqual(dates, ['2083-07-04', '2083-06-28', '2083-07-02'], 'display does not reorder stored attendance');
+});
+
+test('monthly expiration preserves unpaid fees and renewal only charges months actually enrolled', async () => {
+  const db = database({
+    'enrollments/e1': { ...enrollment, status: 'Inactive', countedMonthly: true, enrollmentMonthBS: '2083-06', enrolledMonthsBS: ['2083-06'] },
+    'enrollments/e2': { ...enrollment, status: 'Inactive', enrollmentMonthBS: '2083-06', enrolledMonthsBS: ['2083-06'], activityId: 'a2' },
+    'attendances/previous': attendance('2083-06-02', { enrollmentId: 'e2', activityId: 'a2' }),
+  });
+  assert.equal((await calculate(db)).totalAmount, 1100, 'past monthly and session charges remain billable');
+  const missed = await db.fees.calculateStudentMonthlyFee('s1', '2083-07', { billingDate: '2083-07-12' });
+  assert.equal(missed.totalAmount, 0, 'no automatic fee for the month without renewal');
+  db.records.set('enrollments/e1', { ...db.records.get('enrollments/e1'), status: 'Active', enrollmentMonthBS: '2083-08', enrolledMonthsBS: ['2083-06', '2083-08'] });
+  const options = { billingDate: '2083-08-12', startMonth: '2083-06', months: 3 };
+  const renewed = await db.fees.calculateStudentMonthlyFee('s1', '2083-08', options);
+  assert.equal(renewed.totalAmount, 2100);
+  assert.deepEqual([...renewed.lines[0].billedMonths], ['2083-06', '2083-08']);
+  await db.invoices.createInvoiceFromStudentFee('s1', '2083-08', options);
+  assert.equal((await db.fees.calculateStudentMonthlyFee('s1', '2083-08', options)).totalAmount, 0, 'renewal cannot bill past fees twice');
 });

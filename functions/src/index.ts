@@ -2,6 +2,7 @@ import * as admin from "firebase-admin";
 import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { requireClearedPayments } from "./shared/student-deletion";
 import { assertDatabaseAvailable } from "./database-reset";
+export { resetMonthlyEnrollments } from "./monthly-enrollment-reset";
 
 admin.initializeApp();
 

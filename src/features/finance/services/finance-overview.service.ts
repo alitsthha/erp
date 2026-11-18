@@ -1,4 +1,5 @@
 import { matchesFinanceDate } from "./finance-date";
+import { isEnrollmentBillableInMonth } from "@/features/enrollments/utils/enrollment-eligibility";
 import type { Attendance } from "@/features/attendance/types/attendance.types";
 import { getKathmanduToday } from "@/utils/calendar-date";
 import { mergeBillingAttendanceRecords } from "./billing-sessions.service";
@@ -9,7 +10,7 @@ import { billingDateKey } from "./billing-history.service";
 import { calculateFinanceSummary, isReceivedPayment, normalizePaymentMethod, outstandingDue, toNumber } from "./finance.service";
 import type { FinanceSummary } from "../types/finance.types";
 
-export type FinanceRecord = Record<string, unknown> & { id: string; createdAt?: unknown };
+export type FinanceRecord = Record<string, unknown> & { id: string; createdAt?: unknown; status?: unknown };
 export type FinanceMetric = "income" | "expenses" | "net-profit" | "outstanding" | "cash" | "bank" | "expected-income";
 export interface FinanceDetailRow {
   id: string;
@@ -72,7 +73,7 @@ export function expectedIncomeRows(data: FinanceOverviewData, month = data.month
   const today = getKathmanduToday().bs;
   const records = data.attendance.filter((item) => item.sessionDateBS.slice(0, 7) === month && item.sessionDateBS <= today);
   const recordedActivities = new Set(records.map((item) => item.activityId));
-  return data.enrollments.filter(active).flatMap((enrollment) => {
+  return data.enrollments.filter((enrollment) => !enrollment.deletedAt && isEnrollmentBillableInMonth(enrollment, month, today.slice(0, 7))).flatMap((enrollment) => {
     const studentId = text(enrollment.studentId);
     const student = students.get(studentId);
     const enrolled = billingDateKey(enrollment.enrollmentDate);

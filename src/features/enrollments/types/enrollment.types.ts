@@ -18,6 +18,13 @@ export interface Enrollment {
 
   enrollmentDate: string;
 
+  /** Participation must be renewed for each Nepali month. */
+  enrollmentMonthBS?: string;
+  /** Historical months remain billable after participation expires. */
+  enrolledMonthsBS?: string[];
+  legacyActiveThroughMonthBS?: string;
+  monthlyResetMonthBS?: string;
+
   /**
    * Billing mode for this enrollment. When true, student is charged a fixed
    * monthly fee regardless of attendance. When false, student is charged per
@@ -52,7 +59,7 @@ export interface Enrollment {
 
   notes?: string;
 
-  /** Active indefinitely; Inactive revokes participation without removing history. */
+  /** Active for enrollmentMonthBS only; Inactive keeps attendance and billing history. */
   status: EnrollmentStatus;
 
   createdAt?: unknown;

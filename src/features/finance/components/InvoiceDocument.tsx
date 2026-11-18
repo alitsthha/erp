@@ -57,12 +57,12 @@ export default function InvoiceDocument(props: InvoiceDocumentProps) {
         <div className="invoice-document__table-scroll" role="region" aria-label="Invoice line items" tabIndex={0}>
           <table className="invoice-document__table">
             <colgroup><col style={{ width: "7%" }} /><col style={{ width: "34%" }} /><col style={{ width: "15%" }} /><col style={{ width: "22%" }} /><col style={{ width: "22%" }} /></colgroup>
-            <thead><tr><th scope="col">No.</th><th scope="col">Activity</th><th scope="col">Sessions / period</th><th scope="col">Rate</th><th scope="col">Amount</th></tr></thead>
+            <thead><tr><th scope="col">No.</th><th scope="col">Activity</th><th scope="col">Classes / period</th><th scope="col">Rate</th><th scope="col">Amount</th></tr></thead>
             <tbody>
               {invoice.lines.map((line, index) => (
                 <tr key={`${line.activityName}-${index}`}>
                   <td>{String(index + 1).padStart(2, "0")}</td>
-                  <td>{line.activityName}<small style={{ display: "block" }}>{billingLineDetail(line)}</small></td>
+                  <td>{line.activityName}<small className="invoice-document__line-detail">{billingLineDetail(line)}</small></td>
                   <td>{billingLineQuantity(line)}</td>
                   <td>{invoiceMoney(billingLineRate(line))}</td>
                   <td>{invoiceMoney(line.amount)}</td>
@@ -80,8 +80,8 @@ export default function InvoiceDocument(props: InvoiceDocumentProps) {
               <div><dt>Account name</dt><dd>{INVOICE_PAYMENT_ACCOUNT.name}</dd></div>
               <div><dt>Account number</dt><dd>{INVOICE_PAYMENT_ACCOUNT.number}</dd></div>
             </dl>
-            <img className="invoice-document__payment-qr" src={INVOICE_PAYMENT_ACCOUNT.qrImage} alt="Scan QR code to pay Shreeju khadka" />
-            <a className="invoice-document__save-qr" href={INVOICE_PAYMENT_ACCOUNT.qrImage} download="Shreeju-khadka-payment-QR.jpeg">Save QR</a>
+            <img className="invoice-document__payment-qr" src={INVOICE_PAYMENT_ACCOUNT.qrImage} alt={`Scan QR code to pay ${INVOICE_PAYMENT_ACCOUNT.name}`} />
+            <a className="invoice-document__save-qr" href={INVOICE_PAYMENT_ACCOUNT.qrImage} download="Young-explorers-academy-Private-limited-payment-QR.jpeg">Save QR</a>
           </div>
           <div>
             <dl className="invoice-document__totals">

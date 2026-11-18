@@ -1,6 +1,7 @@
 import type { Attendance } from "@/features/attendance/types/attendance.types";
 import type { Enrollment } from "@/features/enrollments/types/enrollment.types";
 import { normalizeEnrollmentDate } from "@/utils/calendar-date";
+import { isEnrollmentActiveOn } from "@/features/enrollments/utils/enrollment-eligibility";
 import { convertBSToAD } from "@/utils/nepali-date";
 import type { CalendarEntry, CalendarItem } from "./calendar.types";
 
@@ -36,7 +37,7 @@ export function verifyClass(item: CalendarItem, enrollments: Enrollment[]) {
   // These are current active enrollments, not a reconstruction of historic enrollment status.
   const eligible = new Set(enrollments.filter((enrollment) => {
     const start = normalizeEnrollmentDate(enrollment.enrollmentDate);
-    return enrollment.activityId === item.activityId && enrollment.status === "Active" && start && start <= item.dateBS;
+    return enrollment.activityId === item.activityId && start && isEnrollmentActiveOn(enrollment, item.dateBS);
   }).map((enrollment) => enrollment.studentId));
   const recorded = new Set(item.records.map((record) => record.studentId));
   const beforeEnrollment = item.records.filter((record) => {

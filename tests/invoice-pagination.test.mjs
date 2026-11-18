@@ -106,3 +106,30 @@ test('an oversized description continues without losing text or covering the hea
     assert.ok(chunk.y + (chunk.value.split('\n').length - 1) * 12 < pdf.internal.pageSize.getHeight() - 170);
   }
 });
+
+test('PDF shows billed class counts, dates and monthly rates consistently', async () => {
+  const { build, draws } = renderer();
+  await build({
+    invoice: {
+      invoiceNumber: 'TEST-1', studentName: 'Test Student', studentCode: 'ST1', status: 'Unpaid',
+      invoiceDate: '2083-06-12', billingMonth: '2083-06',
+      subtotal: 2300, totalAmount: 2300, discount: 0, paidAmount: 0, dueAmount: 2300,
+      lines: [
+        { activityName: 'Music', takenSessions: 4, heldSessions: 6, sessionCount: 1, sessionFee: 100, amount: 100, attendanceDates: ['2083-06-04'] },
+        { activityName: 'Dance', sessionCount: 2, advanceSessions: 1, sessionFee: 100, amount: 200, attendanceDates: ['2083-06-12', '2083-07-02'] },
+        { activityName: 'Art', countedMonthly: true, billedMonths: ['2083-05', '2083-06'], monthlyFee: 1000, sessionFee: 999, amount: 2000 },
+      ],
+    },
+    customer: null, pan: '',
+    organization: { name: 'Academy', tagline: '', phone: '', email: '', website: '', address: '' },
+  });
+  const values = draws.map((draw) => draw.value.replace(/\n/g, ' '));
+  assert.ok(values.includes('1'));
+  assert.ok(values.includes('2'));
+  assert.ok(values.includes('2 months'));
+  assert.ok(values.includes('Music Class dates (BS): 2083-06-04'));
+  assert.ok(values.includes('Dance Class dates (BS): 2083-06-12, 2083-07-02 (advance)'));
+  assert.ok(values.includes('NPR 1,000.00'));
+  assert.ok(!values.includes('NPR 999.00'));
+  assert.ok(!values.some((value) => /4 \/ 6|Taken \/ held/.test(value)));
+});

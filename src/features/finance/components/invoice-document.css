@@ -45,6 +45,7 @@
 .invoice-document__table td:first-child, .invoice-document__table th:first-child, .invoice-document__table td:nth-child(3), .invoice-document__table th:nth-child(3) { text-align: center; }
 .invoice-document__table td:nth-child(n+4), .invoice-document__table th:nth-child(n+4) { text-align: right; font-variant-numeric: tabular-nums; }
 .invoice-document__table td:last-child { font-weight: 600; border-right: 0; }
+.invoice-document__line-detail { display: block; margin-top: 4px; color: var(--invoice-muted); font-size: 10px; overflow-wrap: normal; }
 .invoice-document__summary { display: grid; grid-template-columns: 1fr 1fr; gap: 42px; margin-top: 28px; }
 .invoice-document__payment { align-self: start; padding: 16px; border: 1px solid #d9e2e6; border-radius: 10px; background: #eef6fc; }
 .invoice-document__account > div + div { margin-top: 8px; }

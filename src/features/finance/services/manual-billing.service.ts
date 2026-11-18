@@ -6,6 +6,7 @@ import { getStudentById } from "@/features/students/services/student.service";
 import {
   addEnrollment, DuplicateEnrollmentError, getActivitiesForEnrollment,
   getEnrollments, getEnrollmentById, setEnrollmentStatus,
+  includeEnrollmentBillingMonths,
 } from "@/features/enrollments/services/enrollment.service";
 import { getDailyAttendanceByDate, saveBatchAttendance } from "@/features/attendance/services/attendance.service";
 import { getAttendanceActor } from "@/features/attendance/services/attendance-recorder.service";
@@ -86,6 +87,7 @@ export async function saveManualBillingSessions(studentId: string, input: Manual
       }
       if (!enrollment?.id) throw new Error("Unable to load the enrollment. Please retry.");
       if (enrollment.status !== "Active") await setEnrollmentStatus(enrollment.id, "Active");
+      await includeEnrollmentBillingMonths(enrollment.id, sessions.filter((session) => session.activityId === activityId).map((session) => session.dateBS.slice(0, 7)));
       const start = normalizeEnrollmentDate(enrollment.enrollmentDate);
       if (!start || firstDate < start) {
         await updateDoc(doc(db, "enrollments", enrollment.id), { enrollmentDate: firstDate, updatedAt: serverTimestamp() });

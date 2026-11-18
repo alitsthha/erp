@@ -96,7 +96,7 @@ export default function BulkEnrollmentPage() {
         </section>
       </fieldset>
       <div className="ui-surface space-y-3 p-5">
-        <p className="text-sm">{selectedStudents.length} students × {selectedActivities.length} activities = {total} enrollment requests. Existing enrollments, including inactive ones, are skipped.</p>
+        <p className="text-sm">{selectedStudents.length} students × {selectedActivities.length} activities = {total} enrollment requests. Inactive enrollments are renewed for this Nepali month. Students already enrolled this month are skipped.</p>
         <div className="flex flex-wrap gap-3">
           <button type="button" disabled={saving || !total || !date} onClick={() => void submit()} className="ui-button bg-brand-600 text-white disabled:opacity-50">{saving ? `Enrolling ${completed} / ${total}…` : `Create ${total} enrollments`}</button>
         </div>
@@ -105,8 +105,8 @@ export default function BulkEnrollmentPage() {
     </>}
     {results.length > 0 && <section className="ui-surface space-y-4 p-5" aria-live="polite">
       <h2 className="ui-section-title">Enrollment results</h2>
-      <p>{results.filter((item) => item.status === "created").length} created · {results.filter((item) => item.status === "skipped").length} skipped · {results.filter((item) => item.status === "failed").length} failed</p>
-      <p className="text-sm text-slate-500">You can submit again to retry failures. Existing enrollments will be skipped.</p>
+      <p>{results.filter((item) => item.status === "created").length} created · {results.filter((item) => item.status === "renewed").length} renewed · {results.filter((item) => item.status === "skipped").length} skipped · {results.filter((item) => item.status === "failed").length} failed</p>
+      <p className="text-sm text-slate-500">You can submit again to retry failures. Students already enrolled this month will be skipped.</p>
       <ul className="max-h-96 divide-y divide-slate-100 overflow-auto">{results.map((result) => {
         const student = students.find((item) => item.id === result.studentId);
         const activity = activities.find((item) => item.id === result.activityId);
