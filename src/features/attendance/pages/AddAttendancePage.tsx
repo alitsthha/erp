@@ -11,6 +11,8 @@ import { getAllEnrollments } from "@/features/enrollments/services/enrollment.se
 
 import AttendanceForm from "@/features/attendance/forms/AttendanceForm";
 import { attendanceLink } from "../utils/attendance-navigation";
+import { relinkManualAttendanceOnce } from "../services/attendance-enrollment.service";
+import { useAuth } from "@/app/providers/AuthProvider";
 
 export default function AddAttendancePage() {
   const navigate = useNavigate();
@@ -21,6 +23,7 @@ export default function AddAttendancePage() {
 
   const [enrollments, setEnrollments] = useState<Enrollment[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const { isAdmin } = useAuth();
 
   /**
    * Selected activity.
@@ -40,6 +43,8 @@ export default function AddAttendancePage() {
       try {
         setIsLoading(true);
 
+        // Link earlier added-student attendance first so the roster shows real enrollments.
+        if (isAdmin) await relinkManualAttendanceOnce();
         const data = await getAllEnrollments();
 
         setEnrollments(data);
@@ -54,7 +59,7 @@ export default function AddAttendancePage() {
     };
 
     void loadEnrollments();
-  }, []);
+  }, [isAdmin]);
 
   /**
    * Create activity list from existing enrollments.

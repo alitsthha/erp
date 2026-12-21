@@ -9,7 +9,9 @@ import {
   CheckCircle2,
   Save,
   Search,
+  Trash2,
   UserCheck,
+  UserPlus,
   UserX,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
@@ -30,6 +32,14 @@ import { getCurrentBSDate } from "@/utils/nepali-date";
 import NepaliDatePickerInput from "@/components/forms/NepaliDatePickerInput";
 import { useAuth } from "@/app/providers/AuthProvider";
 import { isActivityAllowedForRole, isTeacherRole } from "@/lib/rbac";
+import { getStudents } from "@/features/students/services/student-list.service";
+import { getActivityById } from "@/features/activities/services/activity.service";
+import AddStudentsDialog, { type AddableStudent } from "../components/AddStudentsDialog";
+import {
+  ensureAttendanceEnrollment,
+  isManualEnrollmentId,
+  MANUAL_ENROLLMENT_PREFIX,
+} from "../services/attendance-enrollment.service";
 
 interface ActivityOption {
   id: string;
@@ -78,6 +88,14 @@ interface RosterItem {
   dueAmount: number;
 
   notes?: string;
+
+  /** Added from the "Add students" picker rather than the enrollment roster. */
+  manuallyAdded?: boolean;
+}
+
+/** Placeholder enrollment id for a student recorded without an enrollment in the activity. */
+function manualEnrollmentId(studentId: string, activityId: string) {
+  return `${MANUAL_ENROLLMENT_PREFIX}${studentId}-${activityId}`;
 }
 
 export default function AttendanceForm({
@@ -149,7 +167,7 @@ export default function AttendanceForm({
     async function loadAttendanceForDate() {
       if (
         !sessionDate ||
-        activeEnrollments.length === 0
+        (activeEnrollments.length === 0 && !activityId)
       ) {
         setRoster([]);
         return;
@@ -251,6 +269,41 @@ export default function AttendanceForm({
             };
           });
 
+        /*
+         * Students added manually on this date (not on the enrollment
+         * roster) keep their saved attendance visible for the activity.
+         */
+        if (activityId) {
+          const listed = new Set(newRoster.map((item) => `${item.studentId}_${item.activityId}`));
+          existingRecords.forEach((record) => {
+            const key = `${record.studentId}_${record.activityId}`;
+            if (
+              record.activityId !== activityId ||
+              listed.has(key) ||
+              !isActivityAllowedForRole(role, record.activityName, record.activityCode, activityIds, record.activityId)
+            ) {
+              return;
+            }
+            listed.add(key);
+            newRoster.push({
+              attendanceId: record.id,
+              enrollmentId: record.enrollmentId,
+              enrollmentCode: record.enrollmentCode ?? "",
+              studentId: record.studentId,
+              studentName: record.studentName || "Student",
+              studentCode: record.studentCode ?? "",
+              activityId: record.activityId,
+              activityName: record.activityName || activityName,
+              activityCode: record.activityCode ?? "",
+              status: record.status,
+              sessionFee: Number(record.sessionFee) || 0,
+              dueAmount: record.status === "Absent" ? 0 : Number(record.dueAmount ?? record.sessionFee) || 0,
+              notes: record.notes ?? "",
+              manuallyAdded: true,
+            });
+          });
+        }
+
         setRoster(newRoster);
         setSavedRoster(JSON.stringify(newRoster));
       } catch (error) {
@@ -278,7 +331,134 @@ export default function AttendanceForm({
     sessionDate,
     activeEnrollments,
     activityId,
+    activityName,
+    role,
+    activityIds,
   ]);
+
+  /*
+   * Add students picker.
+   */
+  const [isAddDialogOpen, setIsAddDialogOpen] = useState(false);
+  const [systemStudents, setSystemStudents] = useState<AddableStudent[] | null>(null);
+  const [isLoadingStudents, setIsLoadingStudents] = useState(false);
+
+  const activityEnrollments = useMemo(
+    () => enrollments.filter((enrollment) => activityId && enrollment.activityId === activityId),
+    [enrollments, activityId]
+  );
+
+  const enrolledStudentIds = useMemo(
+    () => new Set(activityEnrollments.filter((enrollment) => !enrollment.attendanceOnly).map((enrollment) => enrollment.studentId)),
+    [activityEnrollments]
+  );
+
+
+
+  const addableStudents = useMemo(
+    () => (systemStudents ?? []).map((student) => ({ ...student, enrolled: enrolledStudentIds.has(student.id) })),
+    [systemStudents, enrolledStudentIds]
+  );
+
+  const rosterStudentIds = useMemo(
+    () => new Set(roster.filter((item) => item.activityId === activityId).map((item) => item.studentId)),
+    [roster, activityId]
+  );
+
+  const openAddStudents = async () => {
+    if (!activityId) return;
+    setIsAddDialogOpen(true);
+    if (systemStudents) return;
+
+    setIsLoadingStudents(true);
+    try {
+      const students = await getStudents();
+      setSystemStudents(
+        students
+          .filter((student) => student.status !== "Inactive")
+          .map((student) => ({
+            id: student.id,
+            fullName: student.fullName || "Student",
+            studentCode: student.studentCode || "",
+            enrolled: false,
+          }))
+          .sort((a, b) => a.fullName.localeCompare(b.fullName))
+      );
+    } catch (error) {
+      // Staff without student-module access still see students known from enrollments.
+      console.warn("Could not load students, falling back to enrollments:", error);
+      const fromEnrollments = new Map<string, AddableStudent>();
+      enrollments.forEach((enrollment) => {
+        if (enrollment.studentId && !fromEnrollments.has(enrollment.studentId)) {
+          fromEnrollments.set(enrollment.studentId, {
+            id: enrollment.studentId,
+            fullName: enrollment.studentName || "Student",
+            studentCode: enrollment.studentCode || "",
+            enrolled: false,
+          });
+        }
+      });
+      setSystemStudents(Array.from(fromEnrollments.values()).sort((a, b) => a.fullName.localeCompare(b.fullName)));
+    } finally {
+      setIsLoadingStudents(false);
+    }
+  };
+
+  const handleAddStudents = async (selected: AddableStudent[]) => {
+    setIsAddDialogOpen(false);
+    if (!activityId || selected.length === 0) return;
+
+    const needsActivityFee = selected.some((student) => !enrolledStudentIds.has(student.id));
+    let activityFee = 0;
+    let activityCode = "";
+    if (needsActivityFee) {
+      try {
+        const activity = await getActivityById(activityId);
+        activityCode = activity?.activityCode ?? "";
+        activityFee = activity?.countedMonthly
+          ? 0
+          : Number(activity?.feePerSession ?? activity?.sessionFee ?? activity?.fee ?? 0) || 0;
+      } catch (error) {
+        console.warn("Could not load activity fee:", error);
+      }
+    }
+
+    setRoster((previous) => {
+      const listed = new Set(previous.filter((item) => item.activityId === activityId).map((item) => item.studentId));
+      const additions: RosterItem[] = selected
+        .filter((student) => !listed.has(student.id))
+        .map((student) => {
+          // Prefer the enrollment active on this date, then the most recent one.
+          const studentEnrollments = activityEnrollments
+            .filter((enrollment) => enrollment.studentId === student.id)
+            .sort((a, b) => String(b.enrollmentDate ?? "").localeCompare(String(a.enrollmentDate ?? "")));
+          const enrollment =
+            studentEnrollments.find((item) => isEnrollmentActiveOn(item, sessionDate)) ?? studentEnrollments[0];
+          const sessionFee = Number(enrollment ? enrollment.sessionFee ?? 0 : activityFee) || 0;
+
+          return {
+            enrollmentId: enrollment?.id ?? manualEnrollmentId(student.id, activityId),
+            enrollmentCode: enrollment?.enrollmentCode ?? "",
+            studentId: student.id,
+            studentName: student.fullName,
+            studentCode: student.studentCode,
+            activityId,
+            activityName: enrollment?.activityName || activityName,
+            activityCode: enrollment?.activityCode || activityCode,
+            status: "Present",
+            sessionFee,
+            dueAmount: sessionFee,
+            notes: "",
+            manuallyAdded: true,
+          };
+        });
+      return [...previous, ...additions];
+    });
+  };
+
+  const handleRemoveAdded = (enrollmentId: string) => {
+    setRoster((previous) => previous.filter((item) => item.enrollmentId !== enrollmentId || item.attendanceId));
+  };
 
   /*
    * Search.
@@ -425,8 +605,36 @@ export default function AttendanceForm({
     setSaveSuccess(null);
 
     try {
+      /*
+       * Billing is calculated per enrollment. Students added from the
+       * picker are enrolled in the activity (or their existing enrollment
+       * is made billable for this month) so their sessions are invoiced.
+       */
+      // Sequential: each new enrollment reserves the next enrollment code.
+      const linkedRoster: RosterItem[] = [];
+      for (const item of roster) {
+        if (!item.manuallyAdded && !isManualEnrollmentId(item.enrollmentId)) {
+          linkedRoster.push(item);
+          continue;
+        }
+        const link = await ensureAttendanceEnrollment({
+          studentId: item.studentId,
+          studentName: item.studentName,
+          studentCode: item.studentCode,
+          activityId: item.activityId,
+          sessionDateBS: sessionDate,
+        });
+        linkedRoster.push({
+          ...item,
+          enrollmentId: link.enrollmentId,
+          enrollmentCode: link.enrollmentCode,
+          sessionFee: link.sessionFee,
+          dueAmount: item.status === "Present" ? link.sessionFee : 0,
+        });
+      }
+
       const recordsToSave =
-        roster.map((item) => {
+        linkedRoster.map((item) => {
           const isPresent =
             item.status === "Present";
 
@@ -501,7 +709,8 @@ export default function AttendanceForm({
         recordsToSave
       );
 
-      setSavedRoster(JSON.stringify(roster));
+      setRoster(linkedRoster);
+      setSavedRoster(JSON.stringify(linkedRoster));
       setSaveSuccess(
         `Attendance for ${sessionDate} saved successfully.`
       );
@@ -568,7 +777,7 @@ export default function AttendanceForm({
         </div>
 
         {(role === "admin" || isTeacherRole(role)) && (
-          <div className="mt-5 grid gap-4 md:grid-cols-[1fr_220px]">
+          <div className="mt-5 grid gap-4 md:grid-cols-[1fr_auto]">
             <div>
               <label htmlFor="attendance-activity" className="mb-2 block text-sm font-medium text-slate-700">
                 Filter by activity
@@ -591,10 +800,20 @@ export default function AttendanceForm({
               </SearchableSelect>
             </div>
 
-            <div className="flex items-end">
+            <div className="flex flex-wrap items-end gap-2">
               <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-600">
                 {isLoading ? "Loading..." : hasActivityFilter ? "Filtered view" : "All enrollments"}
               </div>
+              <button
+                type="button"
+                onClick={() => void openAddStudents()}
+                disabled={!hasActivityFilter || isLoading || isFetchingAttendance}
+                title={hasActivityFilter ? "Add students to this attendance" : "Select an activity first to add students"}
+                className="inline-flex items-center gap-2 rounded-lg border border-brand-200 bg-brand-50 px-3 py-2 text-sm font-medium text-brand-700 transition hover:bg-brand-100 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400"
+              >
+                <UserPlus size={16} />
+                Add Students
+              </button>
             </div>
           </div>
         )}
@@ -639,6 +858,12 @@ export default function AttendanceForm({
             </button>
           </div>
         </div>
+
+        {!hasActivityFilter && (
+          <p className="mt-3 text-xs text-slate-500">
+            Select an activity to add students who are not on the roster.
+          </p>
+        )}
 
         <div className="mt-5 grid gap-3 sm:grid-cols-3">
           <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
@@ -685,7 +910,23 @@ export default function AttendanceForm({
                   <PaginatedList showSort={false} items={filteredRoster} table>{(item) => (
                     <tr key={item.enrollmentId} className="hover:bg-slate-50">
                       <td className="px-4 py-3 align-top">
-                        <div className="font-semibold text-slate-900">{item.studentName}</div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-semibold text-slate-900">{item.studentName}</span>
+                          {item.manuallyAdded && (
+                            <span className="rounded-full bg-brand-50 px-2 py-0.5 text-[11px] font-medium text-brand-700">Added</span>
+                          )}
+                          {item.manuallyAdded && !item.attendanceId && (
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveAdded(item.enrollmentId)}
+                              aria-label={`Remove ${item.studentName} from this attendance`}
+                              title="Remove from list"
+                              className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          )}
+                        </div>
                         <div className="mt-1 text-xs text-slate-400">{item.studentCode}</div>
                       </td>
 
@@ -777,6 +1018,17 @@ export default function AttendanceForm({
           )}
         </button>
       </div>
+
+      <AddStudentsDialog
+        open={isAddDialogOpen}
+        activityName={activityName}
+        sessionDate={sessionDate}
+        students={addableStudents}
+        rosterStudentIds={rosterStudentIds}
+        isLoading={isLoadingStudents}
+        onAdd={(selected) => void handleAddStudents(selected)}
+        onClose={() => setIsAddDialogOpen(false)}
+      />
     </SafeForm>
   );
 }

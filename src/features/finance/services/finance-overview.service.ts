@@ -1,3 +1,4 @@
+import { isManualEnrollmentId } from "@/features/attendance/services/attendance-enrollment.service";
 import { matchesFinanceDate } from "./finance-date";
 import { isEnrollmentBillableInMonth } from "@/features/enrollments/utils/enrollment-eligibility";
 import type { Attendance } from "@/features/attendance/types/attendance.types";
@@ -84,7 +85,7 @@ export function expectedIncomeRows(data: FinanceOverviewData, month = data.month
     const hasAttendance = recordedActivities.has(text(enrollment.activityId));
     const attendanceDates = [...new Set(records.filter((item) =>
       item.status === "Present" && (!enrolled || item.sessionDateBS >= enrolled) &&
-      (item.enrollmentId ? item.enrollmentId === enrollment.id : item.studentId === studentId && item.activityId === enrollment.activityId)
+      (item.enrollmentId && !isManualEnrollmentId(item.enrollmentId) ? item.enrollmentId === enrollment.id : item.studentId === studentId && item.activityId === enrollment.activityId)
     ).map((item) => item.sessionDateBS))].sort();
     const basis = enrollment.countedMonthly ? "monthly" : hasAttendance ? "attendance" : "planned";
     const sessions = hasAttendance ? attendanceDates.length : plannedSessions;

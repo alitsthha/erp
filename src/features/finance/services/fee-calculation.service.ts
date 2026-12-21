@@ -1,3 +1,4 @@
+import { isManualEnrollmentId } from "@/features/attendance/services/attendance-enrollment.service";
 import type { Student } from "@/features/students/types/student.types";
 import { hasEnrollmentBillingHistory, isEnrollmentBillableInMonth } from "@/features/enrollments/utils/enrollment-eligibility";
 import { hydrateActivityReferences } from "@/features/activities/services/activity-reference.service";
@@ -792,7 +793,8 @@ export async function calculateStudentMonthlyFee(
         && billingMonths.includes(date.slice(0, 7)));
     };
     const calendarRecords = calendarAttendance.filter(inPeriod);
-    const studentRecords = calendarRecords.filter((item) => item.enrollmentId
+    // Placeholder ids from the attendance picker match by student and activity.
+    const studentRecords = calendarRecords.filter((item) => item.enrollmentId && !isManualEnrollmentId(item.enrollmentId)
       ? item.enrollmentId === enrollment.id
       : item.studentId === studentId && item.activityId === enrollment.activityId);
     // Include legacy enrollment records without a normalized sessionDateBS field.

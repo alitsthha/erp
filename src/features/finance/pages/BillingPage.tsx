@@ -6,6 +6,7 @@ import { useUnsavedWork } from "@/hooks/useUnsavedWork";
 import { normalizeWhatsappNumber } from "@/utils/phone-number";
 import { Link, useSearchParams } from "react-router-dom";
 import { useAuth } from "@/app/providers/AuthProvider";
+import { relinkManualAttendanceOnce } from "@/features/attendance/services/attendance-enrollment.service";
 import SearchableSelect from "@/components/forms/SearchableSelect";
 import BillingChargeEditor from "../components/BillingChargeEditor";
 import { applyBillingSelection, automaticBillingAmount, defaultBillingSelection, manualBillingError, type BillingSelection } from "../services/billing-selection.service";
@@ -104,6 +105,8 @@ export default function BillingPage() {
 
 function BillingWorkspace() {
   const { isAdmin } = useAuth();
+  // Enroll students whose attendance was recorded before they had an enrollment.
+  useEffect(() => { if (isAdmin) void relinkManualAttendanceOnce(); }, [isAdmin]);
   const [manualBillingOpen, setManualBillingOpen] = useState(false);
   const [searchParams] = useSearchParams();
   const paymentMode = searchParams.get("action") === "payment";

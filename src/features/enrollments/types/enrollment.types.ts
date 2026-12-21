@@ -59,6 +59,9 @@ export interface Enrollment {
 
   notes?: string;
 
+  /** Legacy marker from attendance-added enrollments; cleared when re-linked. */
+  attendanceOnly?: boolean;
+
   /** Active for enrollmentMonthBS only; Inactive keeps attendance and billing history. */
   status: EnrollmentStatus;
 
